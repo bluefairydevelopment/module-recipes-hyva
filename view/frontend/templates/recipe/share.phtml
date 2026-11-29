@@ -4,9 +4,22 @@
  * Hyva social share template — Alpine recipeShare component.
  * Uses native Web Share API with platform-specific fallbacks.
  *
+ * CSP. The inline script is registered with Hyva's CSP view model, and every
+ * directive is a bare property, getter or method name: the CSP Alpine build
+ * that Hyva loads whenever eval is off resolves names only, so `!copied`,
+ * `copied ? a : b` and `copyToClipboard('…')` all resolved to undefined and the
+ * share row silently stopped working.
+ *
+ * THE COPY URL COMES FROM THE COMPONENT, not from the directive, because the
+ * CSP build cannot pass an argument. It is read out of the platform list in PHP
+ * so it stays whatever the block says it is.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\Share $block
  * @var \Magento\Framework\Escaper $escaper
+ * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
  */
+
+use Hyva\Theme\ViewModel\HyvaCsp;
 
 if (!$block->isSocialShareEnabled()) {
     return;
@@ -22,41 +35,77 @@ if (!$platforms) {
     return;
 }
 
+$copyUrl   = $pageUrl;
+$copyLabel = '';
+foreach ($platforms as $platform) {
+    if ($platform['type'] === 'copy') {
+        $copyUrl   = (string) $platform['url'];
+        $copyLabel = ucfirst((string) $platform['name']);
+        break;
+    }
+}
+
+$hyvaCsp = $viewModels->require(HyvaCsp::class);
+
 ?>
 <script>
-function blueRecipeShare() {
-    return {
-        pageUrl: <?= /* @noEscape */ json_encode($pageUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        pageTitle: <?= /* @noEscape */ json_encode($title, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        nativeShareSupported: false,
-        copied: false,
-        init() {
-            this.nativeShareSupported = !!navigator.share;
-        },
-        async shareNative() {
-            try {
-                await navigator.share({ title: this.pageTitle, url: this.pageUrl });
-            } catch (e) {
-                this.nativeShareSupported = false;
+    function blueRecipeShare() {
+        return {
+            pageUrl: <?= /* @noEscape */ json_encode($pageUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
+            pageTitle: <?= /* @noEscape */ json_encode($title, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
+            copyUrl: <?= /* @noEscape */ json_encode($copyUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
+            labels: {
+                idle:   <?= /* @noEscape */ json_encode($copyLabel, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
+                copied: '<?= $escaper->escapeJs(__('Copied!')) ?>'
+            },
+            nativeShareSupported: false,
+            copied: false,
+            init() {
+                this.nativeShareSupported = !!navigator.share;
+            },
+            // NAMED, because `!nativeShareSupported` is an operator.
+            nativeShareUnsupported() {
+                return !this.nativeShareSupported;
+            },
+            notCopied() {
+                return !this.copied;
+            },
+            copyButtonLabel() {
+                return this.copied ? this.labels.copied : this.labels.idle;
+            },
+            async shareNative() {
+                try {
+                    await navigator.share({ title: this.pageTitle, url: this.pageUrl });
+                } catch (e) {
+                    this.nativeShareSupported = false;
+                }
+            },
+            async copyPageUrl() {
+                if (!navigator.clipboard) {
+                    return;
+                }
+                try {
+                    await navigator.clipboard.writeText(this.copyUrl);
+                    this.copied = true;
+                    window.dispatchEvent(new CustomEvent('notification', {
+                        detail: { message: '<?= $escaper->escapeJs(__('Link copied to clipboard!')) ?>', type: 'success', timeout: 3000 }
+                    }));
+                    setTimeout(() => { this.copied = false; }, 3000);
+                } catch (e) {}
             }
-        },
-        async copyToClipboard(url) {
-            if (!navigator.clipboard) return;
-            try {
-                await navigator.clipboard.writeText(url);
-                this.copied = true;
-                window.dispatchEvent(new CustomEvent('notification', {
-                    detail: { message: '<?= $escaper->escapeJs(__('Link copied to clipboard!')) ?>', type: 'success', timeout: 3000 }
-                }));
-                setTimeout(() => { this.copied = false; }, 3000);
-            } catch (e) {}
-        }
-    };
-}
+        };
+    }
+
+    window.addEventListener(
+        'alpine:init',
+        () => Alpine.data('blueRecipeShare', blueRecipeShare),
+        { once: true }
+    );
 </script>
+<?php $hyvaCsp->registerInlineScript() ?>
 <div
     class="flex flex-wrap items-center gap-2 py-2"
-    x-data="blueRecipeShare()"
+    x-data="blueRecipeShare"
 >
     <span class="text-sm font-medium text-gray-600 mr-1">
         <?= $escaper->escapeHtml(__('Share:')) ?>
@@ -67,7 +116,7 @@ function blueRecipeShare() {
         type="button"
         x-show="nativeShareSupported"
         x-cloak
-        @click="shareNative()"
+        @click="shareNative"
         class="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1"
         aria-label="<?= $escaper->escapeHtmlAttr(__('Share this recipe')) ?>"
     >
@@ -79,7 +128,7 @@ function blueRecipeShare() {
     </button>
 
     <!-- Platform Fallback Buttons (shown when native share not supported) -->
-    <div x-show="!nativeShareSupported"
+    <div x-show="nativeShareUnsupported"
          :inert="nativeShareSupported"
          class="flex flex-wrap gap-2">
         <?php foreach ($platforms as $platform): ?>
@@ -101,18 +150,18 @@ function blueRecipeShare() {
             <?php if ($platformType === 'copy'): ?>
                 <button
                     type="button"
-                    @click="copyToClipboard('<?= $escaper->escapeJs($platformUrl) ?>')"
+                    @click="copyPageUrl"
                     class="inline-flex items-center gap-1.5 rounded-full <?= $escaper->escapeHtmlAttr($colorClass) ?> px-3.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-offset-1"
                     aria-label="<?= $escaper->escapeHtmlAttr($platformLabel) ?>"
                 >
-                    <svg x-show="!copied" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <svg x-show="notCopied" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
                     </svg>
-                    <svg x-show="copied" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <svg x-show="copied" x-cloak class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                     </svg>
-                    <span x-text="copied ? '<?= $escaper->escapeJs(__('Copied!')) ?>' : '<?= $escaper->escapeJs(ucfirst($platformName)) ?>'"></span>
+                    <span x-text="copyButtonLabel"><?= $escaper->escapeHtml(ucfirst($platformName)) ?></span>
                 </button>
             <?php else: ?>
                 <a

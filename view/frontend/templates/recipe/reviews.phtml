@@ -1,84 +1,150 @@
 <?php declare(strict_types=1);/**
  * Copyright © 2025 Blue Fairy Development. All rights reserved.
  *
- * Hyva reviews template — Alpine reviewForm component.
- * Client-side validation and AJAX submission with Hyva notification pattern.
+ * Hyva reviews template — a real form, enhanced by an Alpine component.
+ *
+ * THE WHOLE "WRITE A REVIEW" UI USED TO BE INSIDE <template x-if>. There was no
+ * <form> element in this file at all: `x-data="blueRecipeReview()"`, then
+ * `<template x-if="submitted">` and `<template x-if="!submitted">` wrapping
+ * everything. A <template> renders nothing until Alpine clones it, so wherever
+ * Alpine did not run - and Hyva switches to the Alpine CSP build by itself when
+ * script-src forbids eval, where a call and a `!` are both unevaluable - the
+ * page showed no form, no broken control and no error. Nothing at all.
+ *
+ * SO THE FORM IS ORDINARY MARKUP IN A REAL <form method="post">, carrying the
+ * form key, exactly like the Luma twin. The base package's review controller
+ * answers a non-XHR POST with a session message and a redirect, so a native
+ * submit degrades correctly. Alpine only enhances what is already there:
+ * x-show, a bound class, a disabled state and @submit.prevent. The thank-you
+ * panel may stay in x-if, because it is the one thing that must NOT exist
+ * before anything has been submitted.
+ *
+ * NO x-model ANYWHERE, AND THAT IS NOT A STYLE CHOICE. The CSP Alpine build
+ * implements x-model by evaluating `<expression> = __placeholder`, which its
+ * evaluator - a split on `.` and a walk down the scope - cannot resolve. So
+ * x-model is dead under CSP, silently, and Hyva's own CSP theme uses it in zero
+ * of its 320 templates: it binds `:value` and names a setter on @change
+ * instead. Here the form itself is the model - submitReview() reads it with
+ * FormData - so no per-field binding is needed at all.
+ *
+ * THE RATING IS FIVE REAL RADIOS IN A FIELDSET. It was five <button role="radio">
+ * under a role="radiogroup", which gives five tab stops where the pattern wants
+ * one with arrow-key navigation and a roving tabindex, and which submits nothing
+ * without JavaScript. A native radio group is all of that for free, from the
+ * browser, and it is what the Luma twin does.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\View $block
  * @var \Magento\Framework\Escaper $escaper
+ * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
  */
+
+use Hyva\Theme\ViewModel\HyvaCsp;
 
 $recipe    = $block->getRecipe();
 $reviews   = $block->getApprovedReviews();
 $submitUrl = $block->getReviewSubmitUrl();
 
+$canReview = $recipe && $block->canReview();
+
+$hyvaCsp = $viewModels->require(HyvaCsp::class);
+
 ?>
 <?php /* The component itself is only needed when the form is rendered. */ ?>
-<?php if ($recipe && $block->canReview()): ?>
+<?php if ($canReview): ?>
 <script>
-function blueRecipeReview() {
-    return {
-        submitUrl: <?= /* @noEscape */ json_encode($submitUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        formKey: '',
-        recipeId: <?= /* @noEscape */ json_encode((int) $recipe->getRecipeId(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        nickname: '',
-        rating: 0,
-        summary: '',
-        reviewText: '',
-        loading: false,
-        submitted: false,
-        errors: {},
-        init() {
-            this.formKey = document.querySelector('input[name="form_key"]')?.value
-                || document.cookie.match(/(?:^|;\s*)form_key=([^;]+)/)?.[1]
-                || '';
-        },
-        validate() {
-            this.errors = {};
-            if (!this.nickname.trim()) this.errors.nickname = '<?= $escaper->escapeJs(__('Nickname is required.')) ?>';
-            if (!this.rating) this.errors.rating = '<?= $escaper->escapeJs(__('Please select a rating.')) ?>';
-            if (!this.reviewText.trim()) this.errors.reviewText = '<?= $escaper->escapeJs(__('Review text is required.')) ?>';
-            return Object.keys(this.errors).length === 0;
-        },
-        async submitReview() {
-            if (!this.validate()) return;
-            this.loading = true;
-            try {
-                const body = new URLSearchParams({
-                    form_key: this.formKey,
-                    recipe_id: this.recipeId,
-                    nickname: this.nickname,
-                    rating: this.rating,
-                    summary: this.summary,
-                    review_text: this.reviewText
-                });
-                const resp = await fetch(this.submitUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-                    body: body.toString()
-                });
-                const data = await resp.json();
-                if (data.success) {
-                    this.submitted = true;
-                    window.dispatchEvent(new CustomEvent('notification', {
-                        detail: { message: data.message || '<?= $escaper->escapeJs(__('Thank you for your review!')) ?>', type: 'success', timeout: 5000 }
-                    }));
-                } else {
-                    window.dispatchEvent(new CustomEvent('notification', {
-                        detail: { message: data.message || '<?= $escaper->escapeJs(__('Could not submit review.')) ?>', type: 'error', timeout: 5000 }
-                    }));
+    function blueRecipeReview() {
+        return {
+            submitUrl: <?= /* @noEscape */ json_encode($submitUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
+            loading: false,
+            submitted: false,
+            errors: {},
+            messages: {
+                nickname:   '<?= $escaper->escapeJs(__('Nickname is required.')) ?>',
+                rating:     '<?= $escaper->escapeJs(__('Please select a rating.')) ?>',
+                reviewText: '<?= $escaper->escapeJs(__('Review text is required.')) ?>',
+                thanks:     '<?= $escaper->escapeJs(__('Thank you for your review!')) ?>',
+                refused:    '<?= $escaper->escapeJs(__('Could not submit review.')) ?>',
+                failed:     '<?= $escaper->escapeJs(__('An error occurred. Please try again.')) ?>'
+            },
+            labels: {
+                idle:       '<?= $escaper->escapeJs(__('Submit Review')) ?>',
+                submitting: '<?= $escaper->escapeJs(__('Submitting…')) ?>'
+            },
+            // Named getters, because a ternary, a `!` and a call are all things
+            // the CSP evaluator resolves to undefined.
+            notSubmitted() {
+                return !this.submitted;
+            },
+            submitLabel() {
+                return this.loading ? this.labels.submitting : this.labels.idle;
+            },
+            nicknameClass() {
+                return this.errors.nickname ? 'border-red-400 focus:border-red-400 focus:ring-red-400' : '';
+            },
+            reviewTextClass() {
+                return this.errors.reviewText ? 'border-red-400 focus:border-red-400 focus:ring-red-400' : '';
+            },
+            validate(data) {
+                this.errors = {};
+                if (!String(data.get('nickname') || '').trim()) {
+                    this.errors.nickname = this.messages.nickname;
                 }
-            } catch (e) {
+                if (!data.get('rating')) {
+                    this.errors.rating = this.messages.rating;
+                }
+                if (!String(data.get('review_text') || '').trim()) {
+                    this.errors.reviewText = this.messages.reviewText;
+                }
+
+                return Object.keys(this.errors).length === 0;
+            },
+            notify(message, type) {
                 window.dispatchEvent(new CustomEvent('notification', {
-                    detail: { message: '<?= $escaper->escapeJs(__('An error occurred. Please try again.')) ?>', type: 'error', timeout: 5000 }
+                    detail: { message: message, type: type, timeout: 5000 }
                 }));
-            } finally {
-                this.loading = false;
+            },
+            // THE FORM IS THE MODEL. The form key and the recipe id are fields
+            // in it, so they travel without being mirrored in component state.
+            async submitReview(event) {
+                const data = new FormData(event.target);
+
+                if (!this.validate(data)) {
+                    return;
+                }
+
+                this.loading = true;
+                try {
+                    const resp = await fetch(this.submitUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        body: new URLSearchParams(data).toString()
+                    });
+                    const payload = await resp.json();
+                    if (payload.success) {
+                        this.submitted = true;
+                        this.notify(payload.message || this.messages.thanks, 'success');
+                    } else {
+                        this.notify(payload.message || this.messages.refused, 'error');
+                    }
+                } catch (e) {
+                    this.notify(this.messages.failed, 'error');
+                } finally {
+                    this.loading = false;
+                }
             }
-        }
-    };
-}
+        };
+    }
+
+    window.addEventListener(
+        'alpine:init',
+        () => Alpine.data('blueRecipeReview', blueRecipeReview),
+        { once: true }
+    );
 </script>
+    <?php $hyvaCsp->registerInlineScript() ?>
 <?php endif; ?>
 <div class="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
     <h2 class="mb-6 text-xl font-bold text-gray-900">
@@ -95,7 +161,16 @@ function blueRecipeReview() {
                             <?= $escaper->escapeHtml($review->getNickname()) ?>
                         </span>
                         <?php if ($review->getRating()): ?>
-                            <span class="flex" aria-label="<?= $escaper->escapeHtmlAttr(__('%1 out of 5', $review->getRating())) ?>">
+                            <?php /* role="img" so the aria-label is actually
+                                     exposed: an aria-label on a bare <span> with
+                                     no role is not reliably announced, which left
+                                     the star row as five unlabelled graphics. */ ?>
+                            <span class="flex" role="img"
+                                  aria-label="<?= $escaper->escapeHtmlAttr(__('%1 out of 5', $review->getRating())) ?>">
+                                <?php /* text-gray-200 stays on the unfilled star:
+                                         the row's value is in the aria-label
+                                         above, and each glyph is an aria-hidden
+                                         decorative part of it. */ ?>
                                 <?php for ($i = 1; $i <= 5; $i++): ?>
                                     <svg class="h-4 w-4 <?= $i <= (int) $review->getRating() ? 'text-yellow-400' : 'text-gray-200' ?>"
                                          fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
@@ -104,7 +179,9 @@ function blueRecipeReview() {
                                 <?php endfor; ?>
                             </span>
                         <?php endif; ?>
-                        <span class="ml-auto text-xs text-gray-400">
+                        <?php /* text-gray-500 (4.83:1), not text-gray-400
+                                 (2.48:1 on this bg-gray-50 card). WCAG 1.4.3. */ ?>
+                        <span class="ml-auto text-xs text-gray-500">
                             <?= $escaper->escapeHtml($review->getCreatedAt()) ?>
                         </span>
                     </div>
@@ -138,19 +215,28 @@ function blueRecipeReview() {
         </div>
     <?php endif; ?>
 
-    <?php if ($recipe && $block->canReview()): ?>
-        <div x-data="blueRecipeReview()">
+    <?php if ($canReview): ?>
+        <div x-data="blueRecipeReview">
             <template x-if="submitted">
                 <div class="rounded-xl bg-green-50 p-4 text-sm text-green-800">
                     <?= $escaper->escapeHtml(__('Thank you! Your review has been submitted and is pending approval.')) ?>
                 </div>
             </template>
 
-            <template x-if="!submitted">
-                <div>
-                    <h3 class="mb-4 text-base font-semibold text-gray-900">
-                        <?= $escaper->escapeHtml(__('Write a Review')) ?>
-                    </h3>
+            <?php /* x-show, NOT x-if: this markup has to be in the document
+                     whether or not Alpine ever runs. */ ?>
+            <div x-show="notSubmitted">
+                <h3 class="mb-4 text-base font-semibold text-gray-900">
+                    <?= $escaper->escapeHtml(__('Write a Review')) ?>
+                </h3>
+
+                <form action="<?= $escaper->escapeUrl($submitUrl) ?>"
+                      method="post"
+                      id="recipe-review-form"
+                      @submit.prevent="submitReview">
+
+                    <?= $block->getBlockHtml('formkey') ?>
+                    <input type="hidden" name="recipe_id" value="<?= (int) $recipe->getRecipeId() ?>"/>
 
                     <!-- Nickname -->
                     <div class="mb-4">
@@ -163,47 +249,74 @@ function blueRecipeReview() {
                             id="review-nickname"
                             name="nickname"
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                            :class="errors.nickname ? 'border-red-400 focus:border-red-400 focus:ring-red-400' : ''"
-                            x-model="nickname"
+                            :class="nicknameClass"
                             maxlength="100"
                             required
                             aria-required="true"
-                            :aria-describedby="errors.nickname ? 'review-nickname-error' : undefined"
+                            aria-describedby="review-nickname-error"
                         />
                         <p x-show="errors.nickname"
+                           x-cloak
                            x-text="errors.nickname"
                            id="review-nickname-error"
                            class="mt-1 text-xs text-red-500"
                            role="alert"></p>
                     </div>
 
-                    <!-- Rating -->
-                    <div class="mb-4">
-                        <span class="mb-1 block text-sm font-medium text-gray-700" id="rating-label">
+                    <!-- Rating: a native radio group. One tab stop, arrow keys
+                         and a roving tabindex come from the browser, and it
+                         submits with no JavaScript at all. -->
+                    <fieldset class="mb-4">
+                        <legend class="mb-1 block text-sm font-medium text-gray-700">
                             <?= $escaper->escapeHtml(__('Rating')) ?>
                             <span class="text-red-500" aria-hidden="true">*</span>
-                        </span>
-                        <div class="flex gap-1"
-                             role="radiogroup"
-                             aria-labelledby="rating-label"
-                             aria-required="true">
+                        </legend>
+                        <div class="flex gap-1">
+                            <?php /* NO `required` ON THE RADIOS, as on the Luma
+                                     twin. A required control the browser treats
+                                     as not visible blocks submission with a
+                                     console warning and no bubble a shopper can
+                                     see, and `sr-only` is close enough to that
+                                     to be a bad bet. The controller is the
+                                     authority anyway: it refuses a rating
+                                     outside 1-5 with "Please select a rating.",
+                                     so the no-JavaScript path gets a real
+                                     message and Alpine's validate() gets in
+                                     first when it is running. */ ?>
                             <?php for ($i = 1; $i <= 5; $i++): ?>
-                                <button
-                                    type="button"
-                                    role="radio"
-                                    class="text-2xl transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 rounded"
-                                    :class="rating >= <?= (int) $i ?> ? 'text-yellow-400' : 'text-gray-200 hover:text-yellow-300'"
-                                    @click="rating = <?= (int) $i ?>"
-                                    :aria-checked="rating === <?= (int) $i ?>"
-                                    aria-label="<?= $escaper->escapeHtmlAttr(__('%1 stars', $i)) ?>"
-                                >&#9733;</button>
+                                <?php /* Each pair is wrapped, because `peer-checked:`
+                                         compiles to a general sibling selector: with
+                                         all ten elements as siblings of one row,
+                                         checking the first star would style all
+                                         five labels. */ ?>
+                                <div>
+                                    <input
+                                        type="radio"
+                                        class="peer sr-only"
+                                        id="review-rating-<?= (int) $i ?>"
+                                        name="rating"
+                                        value="<?= (int) $i ?>"
+                                    />
+                                    <label
+                                        for="review-rating-<?= (int) $i ?>"
+                                        class="block cursor-pointer rounded px-2 py-1 text-sm font-semibold text-gray-700 ring-1 ring-gray-300 hover:bg-yellow-50 peer-checked:bg-yellow-400 peer-checked:text-gray-900 peer-checked:ring-yellow-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1"
+                                    >
+                                        <span aria-hidden="true"><?= (int) $i ?> &#9733;</span>
+                                        <?php /* The accessible name in words.
+                                                 "3 ★" reads as a bare numeral or
+                                                 as "black star", and "%1 stars"
+                                                 as visible text says "1 stars". */ ?>
+                                        <span class="sr-only"><?= $escaper->escapeHtml(__('%1 out of 5', $i)) ?></span>
+                                    </label>
+                                </div>
                             <?php endfor; ?>
                         </div>
                         <p x-show="errors.rating"
+                           x-cloak
                            x-text="errors.rating"
                            class="mt-1 text-xs text-red-500"
                            role="alert"></p>
-                    </div>
+                    </fieldset>
 
                     <!-- Summary -->
                     <div class="mb-4">
@@ -215,7 +328,6 @@ function blueRecipeReview() {
                             id="review-summary"
                             name="summary"
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                            x-model="summary"
                             maxlength="255"
                         />
                     </div>
@@ -230,15 +342,15 @@ function blueRecipeReview() {
                             id="review-text"
                             name="review_text"
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                            :class="errors.reviewText ? 'border-red-400 focus:border-red-400 focus:ring-red-400' : ''"
-                            x-model="reviewText"
+                            :class="reviewTextClass"
                             rows="4"
                             maxlength="5000"
                             required
                             aria-required="true"
-                            :aria-describedby="errors.reviewText ? 'review-text-error' : undefined"
+                            aria-describedby="review-text-error"
                         ></textarea>
                         <p x-show="errors.reviewText"
+                           x-cloak
                            x-text="errors.reviewText"
                            id="review-text-error"
                            class="mt-1 text-xs text-red-500"
@@ -246,20 +358,19 @@ function blueRecipeReview() {
                     </div>
 
                     <button
-                        type="button"
+                        type="submit"
                         class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                        @click="submitReview()"
                         :disabled="loading"
                         :aria-busy="loading"
                     >
-                        <svg x-show="loading" class="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                        <svg x-show="loading" x-cloak class="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
                         </svg>
-                        <span x-text="loading ? '<?= $escaper->escapeJs(__('Submitting…')) ?>' : '<?= $escaper->escapeJs(__('Submit Review')) ?>'"></span>
+                        <span x-text="submitLabel"><?= $escaper->escapeHtml(__('Submit Review')) ?></span>
                     </button>
-                </div>
-            </template>
+                </form>
+            </div>
         </div>
     <?php endif; ?>
 </div>

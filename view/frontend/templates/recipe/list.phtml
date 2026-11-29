@@ -1,66 +1,58 @@
 <?php declare(strict_types=1);/**
  * Copyright © 2025 Blue Fairy Development. All rights reserved.
  *
- * Hyva recipe list template — Tailwind card grid with Alpine.js filters and search.
+ * Hyva recipe list template — Tailwind card grid with a plain GET filter form.
+ *
+ * THE TOOLBAR USED TO BE AN ALPINE COMPONENT AND IT LIED ABOUT THE PAGE.
+ *
+ * There was no <form> anywhere in this template. Selection was applied only by
+ * `x-model` from a JSON blob, no <option> carried `selected`, and the Clear
+ * control was `x-show="hasFilters()" x-cloak`, so it did not exist until Alpine
+ * ran. On a store with script-src enforced - where Hyva loads the Alpine CSP
+ * build, which cannot evaluate a call - /recipes?filter_cuisine=12 rendered the
+ * correctly filtered grid while every dropdown read "All" and there was no
+ * Clear. The shopper could see the state in the URL and in the results and not
+ * in the controls.
+ *
+ * It also failed WCAG 2.2 3.2.2 On Input at Level A, in a way that had nothing
+ * to do with CSP: `@change` navigated after 250ms and `@input` after 600ms, so
+ * the page reloaded mid-word and threw focus to the top of the document.
+ *
+ * SO THE TOOLBAR IS A GET FORM. The browser submits it, the server reads the
+ * query string it already reads, and every control's state is rendered from the
+ * server's own answer:
+ *
+ *   - `selected` is emitted on the chosen <option>, from getSelectedOptionId()
+ *   - the search box carries the keyword as a `value`
+ *   - Clear is an <a href> to the unfiltered URL, rendered only when there is
+ *     something to clear
+ *   - there is a real submit button, so Enter in the search box submits
+ *
+ * No Alpine, no inline script, nothing for a CSP header to refuse. The one
+ * behaviour lost is the debounced auto-navigation, which was the accessibility
+ * failure.
+ *
+ * THE DEAD AJAX URL IS GONE TOO. This template computed and embedded a
+ * `recipes/ajax/search` URL that nothing in the package ever called - there is
+ * no fetch and no XHR anywhere in it - so every search was a full page load
+ * while the property sat there implying otherwise. Wiring up in-page search is
+ * a feature, not a defect cure, and it would reintroduce a control that stops
+ * working when script is refused; the Luma twin keeps its AJAX because it has a
+ * RequireJS component to do it. The two themes are not feature-equivalent here
+ * and the guides say a page load happens.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\ListRecipe $block
  * @var \Magento\Framework\Escaper $escaper
  */
 
-$recipes   = $block->getRecipeCollection();
-$filters   = $block->getActiveFilters();
-$formUrl   = $block->getFilterFormUrl();
-$keyword   = $block->getSearchKeyword();
-$searchUrl = $block->getUrl('recipes/ajax/search');
+$recipes = $block->getRecipeCollection();
+$filters = $block->getActiveFilters();
+$formUrl = $block->getFilterFormUrl();
+$keyword = $block->getSearchKeyword();
 
-$filterParams = $block->getCurrentFilterParams();
-
-// Build initial selected filters map for Alpine
-$selectedFilters = [];
-foreach ($filters as $filter) {
-    $selectedId = $block->getSelectedOptionId($filter->getFilterCode());
-    $selectedFilters[$filter->getFilterCode()] = $selectedId !== 0 ? $selectedId : '';
-}
+$hasFilters = $keyword !== '' || count($block->getCurrentFilterParams()) > 0;
 ?>
-<script>
-function blueRecipeList() {
-    return {
-        formUrl: <?= /* @noEscape */ json_encode($formUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        searchUrl: <?= /* @noEscape */ json_encode($searchUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        keyword: <?= /* @noEscape */ json_encode($keyword, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        filters: <?= /* @noEscape */ json_encode($selectedFilters, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
-        searchTimeout: null,
-        filterTimeout: null,
-        loading: false,
-        hasFilters() {
-            if (this.keyword.trim() !== '') return true;
-            return Object.values(this.filters).some(v => v !== '' && v !== null);
-        },
-        clearAll() {
-            this.keyword = '';
-            Object.keys(this.filters).forEach(k => { this.filters[k] = ''; });
-            window.location.href = this.formUrl;
-        },
-        submitSearch() {
-            const url = new URL(this.formUrl, window.location.origin);
-            if (this.keyword.trim()) url.searchParams.set('q', this.keyword.trim());
-            Object.entries(this.filters).forEach(([code, val]) => {
-                if (val !== '' && val !== null) url.searchParams.set('filter_' + code, val);
-            });
-            window.location.href = url.toString();
-        },
-        onFilterChange() {
-            clearTimeout(this.filterTimeout);
-            this.filterTimeout = setTimeout(() => { this.submitSearch(); }, 250);
-        },
-        onSearchInput() {
-            clearTimeout(this.searchTimeout);
-            this.searchTimeout = setTimeout(() => { this.submitSearch(); }, 600);
-        }
-    };
-}
-</script>
-<section class="blue-recipe-list py-8" x-data="blueRecipeList()">
+<section class="blue-recipe-list py-8">
     <p class="mb-6">
         <a class="text-blue-600 hover:underline"
            href="<?= $escaper->escapeUrl($block->getWriterListUrl()) ?>">
@@ -68,11 +60,15 @@ function blueRecipeList() {
         </a>
     </p>
     <!-- Filter / Search Toolbar -->
-    <div class="mb-6 flex flex-wrap gap-3 items-end">
+    <form action="<?= $escaper->escapeUrl($formUrl) ?>"
+          method="get"
+          role="search"
+          class="mb-6 flex flex-wrap gap-3 items-end">
 
         <?php foreach ($filters as $filter): ?>
             <?php $options = $block->getOptionsForFilter($filter); ?>
             <?php if (count($options) > 0): ?>
+                <?php $selectedId = (int) $block->getSelectedOptionId($filter->getFilterCode()); ?>
                 <div class="flex flex-col gap-1">
                     <label class="text-sm font-medium text-gray-700"
                            for="filter_<?= $escaper->escapeHtmlAttr($filter->getFilterCode()) ?>">
@@ -82,12 +78,11 @@ function blueRecipeList() {
                         id="filter_<?= $escaper->escapeHtmlAttr($filter->getFilterCode()) ?>"
                         name="filter_<?= $escaper->escapeHtmlAttr($filter->getFilterCode()) ?>"
                         class="rounded-md border border-gray-300 bg-white py-2 pl-3 pr-8 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        x-model="filters['<?= $escaper->escapeJs($filter->getFilterCode()) ?>']"
-                        @change="onFilterChange()"
                     >
                         <option value=""><?= $escaper->escapeHtml(__('All')) ?></option>
                         <?php foreach ($options as $option): ?>
-                            <option value="<?= (int) $option->getOptionId() ?>">
+                            <option value="<?= (int) $option->getOptionId() ?>"
+                                <?= $selectedId === (int) $option->getOptionId() ? 'selected="selected"' : '' ?>>
                                 <?= $escaper->escapeHtml($option->getLabel()) ?>
                             </option>
                         <?php endforeach; ?>
@@ -103,19 +98,20 @@ function blueRecipeList() {
             </label>
             <div class="relative">
                 <input
-                    type="text"
+                    type="search"
                     id="recipe-search"
                     name="q"
                     class="w-full rounded-md border border-gray-300 py-2 pl-3 pr-10 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     placeholder="<?= $escaper->escapeHtmlAttr(__('Search recipes…')) ?>"
-                    x-model="keyword"
-                    @input="onSearchInput()"
-                    @keydown.enter.prevent="submitSearch()"
+                    value="<?= $escaper->escapeHtmlAttr($keyword) ?>"
                 />
+                <?php /* THE SUBMIT CONTROL, and text-gray-600 (7.0:1) rather
+                         than text-gray-400 (2.60:1): the magnifier carries the
+                         whole meaning of an icon-only button, so it owes 3:1 as
+                         a non-text element. WCAG 1.4.11. */ ?>
                 <button
-                    type="button"
-                    class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600"
-                    @click="submitSearch()"
+                    type="submit"
+                    class="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-600 hover:text-gray-900"
                     aria-label="<?= $escaper->escapeHtmlAttr(__('Search')) ?>"
                 >
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -126,19 +122,24 @@ function blueRecipeList() {
             </div>
         </div>
 
-        <!-- Clear Filters -->
-        <div class="flex items-end">
+        <!-- Apply / Clear -->
+        <div class="flex items-end gap-2">
             <button
-                type="button"
-                class="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                x-show="hasFilters()"
-                x-cloak
-                @click="clearAll()"
+                type="submit"
+                class="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-                <?= $escaper->escapeHtml(__('Clear')) ?>
+                <?= $escaper->escapeHtml(__('Apply')) ?>
             </button>
+            <?php if ($hasFilters): ?>
+                <a
+                    href="<?= $escaper->escapeUrl($formUrl) ?>"
+                    class="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                    <?= $escaper->escapeHtml(__('Clear')) ?>
+                </a>
+            <?php endif; ?>
         </div>
-    </div>
+    </form>
 
     <!-- Recipe Grid -->
     <?php if ($recipes->getSize() > 0): ?>
@@ -224,6 +225,9 @@ function blueRecipeList() {
 
     <?php else: ?>
         <div class="flex flex-col items-center justify-center py-16 text-center text-gray-500">
+            <?php /* text-gray-300 stays: an aria-hidden decorative graphic beside
+                     a text message is not a non-text element that conveys
+                     anything, so 1.4.11 does not apply to it. */ ?>
             <svg class="mb-4 h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                       d="M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714a2.25 2.25 0 001.5 2.122m-6 0a2.25 2.25 0 001.5-2.122M9.75 14.5L5 14.5m4.75 0l4.5 0M5 14.5L3 17m0 0h18m-18 0l2-2.5m16 2.5l-2-2.5"/>

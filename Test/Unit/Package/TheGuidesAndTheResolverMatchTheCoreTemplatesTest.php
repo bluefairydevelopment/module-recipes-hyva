@@ -114,12 +114,47 @@ class TheGuidesAndTheResolverMatchTheCoreTemplatesTest extends TestCase
         self::assertStringContainsString('hyva_config_generate_before', self::read('README.md'));
     }
 
+    /**
+     * RETARGETED ONTO THE MECHANISM THAT NOW NAVIGATES, not loosened.
+     *
+     * This asserted `window.location.href` in list.phtml, because the toolbar was an Alpine
+     * component that navigated by assigning to it. The toolbar is now a plain GET form - the
+     * Alpine one rendered no <form>, emitted no `selected` and hid Clear behind x-cloak, so a
+     * filtered URL on a store with CSP enforced showed the right grid with every control
+     * reading "All" - and a form submit is what navigates. Same claim about the same
+     * behaviour: a page load happens, and no guide may say otherwise.
+     */
     public function testTheListingNavigatesAndNoDocClaimsOtherwise(): void
     {
+        /* The EMITTED MARKUP, with the PHP stripped out. Counting `<form` over the raw file
+           found two, because the template's own docblock discusses the form element it used
+           not to have - a sweep reading a file's prose as its subject. */
+        $listing = (string) preg_replace(
+            '/<\?(?:php|=)[\s\S]*?\?>/',
+            '',
+            self::read('view/frontend/templates/recipe/list.phtml')
+        );
+        self::assertNotSame('', trim($listing), 'stripping PHP left no markup to examine');
+
+        /* Counted, not pattern-matched across the tag: an attribute value here carries a
+           short-echo tag calling $escaper->escapeUrl(), and that `->` puts a `>` INSIDE the
+           opening tag - so a `[^>]*` between `<form` and the attribute stops short and
+           reports a false absence. Measured: that was this case's first failure. */
+        self::assertSame(
+            1,
+            preg_match_all('/<form\b/', $listing),
+            'the listing has no single toolbar form; retarget this case deliberately'
+        );
         self::assertStringContainsString(
-            'window.location.href',
-            self::read('view/frontend/templates/recipe/list.phtml'),
-            'the listing no longer navigates: update the guides, which say a page load happens'
+            'method="get"',
+            $listing,
+            'the listing no longer navigates by submitting a GET form: update the guides, which '
+            . 'say a page load happens'
+        );
+        self::assertStringContainsString(
+            'type="submit"',
+            $listing,
+            'a GET form with no submit control does not navigate on Enter either'
         );
 
         $examined = 0;

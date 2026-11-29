@@ -25,11 +25,26 @@ All Luma `.phtml` templates are replaced with Tailwind CSS + Alpine.js equivalen
 
 ---
 
-## Alpine.js Features
+## Storefront Behaviour
 
-- **Self-submitting filters and search** — the recipe listing reloads with the results about 600 ms after keyword typing stops and 250 ms after a taxonomy filter changes, so no button needs pressing. The page does reload.
+- **Server-rendered filters and search** — the recipe listing's toolbar is a plain GET form with a Search button and an Apply button. Submitting it reloads the page with the results. The selected option and the keyword are rendered by the server, so the controls state the page you are on; Clear is an ordinary link. There is no JavaScript in this template.
 - **Add-to-cart feedback** — reactive button state (idle → loading spinner → success tick) when adding the linked ingredient products to the cart.
-- **Affiliate drawer** — off-canvas slide-in panel listing affiliate ingredient links, toggled via Alpine `x-data` / `x-show`. Closes on the Escape key and on a click on the backdrop.
+- **Review form** — a real posting form with the form key. Alpine submits it in the background and shows a thank-you panel; the same form posts normally where Alpine is unavailable. The rating is a native radio group: one tab stop, arrow-key selection, and it submits with no JavaScript.
+- **Affiliate drawer** — off-canvas slide-in panel listing affiliate ingredient links. It moves focus to its close button on open, traps Tab inside the panel, marks the rest of the page `inert`, closes on the Escape key and on a click on the backdrop, and restores focus to the control that opened it.
+
+---
+
+## Content Security Policy
+
+Hyvä loads the Alpine **CSP build** by itself whenever `script-src` forbids `unsafe-eval`, and that build resolves property and method names only. These templates are written for it:
+
+- every inline `<script>` is registered with Hyvä's CSP view model, so the policy admits it;
+- every component is registered with `Alpine.data()` and referenced by a bare name;
+- no directive contains a call, an operator, a ternary, a bracket index or an object literal — named getters and methods instead;
+- no template uses `x-model`, which the CSP build cannot write back through;
+- controls are server-rendered markup that Alpine enhances, not markup Alpine creates, so the page is usable where it does not run.
+
+A unit sweep over all 14 templates enforces each of those, with the Alpine CSP build's own evaluator as the reference.
 
 ---
 

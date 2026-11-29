@@ -1,9 +1,142 @@
 # Changelog — BlueFairy_RecipesHyva
 
-## Unreleased
+## 1.5.0 — 2026-11-29
+
+### Fixed — the templates now work on a storefront with Content Security Policy enforced
+
+**Nothing interactive in this package worked on a store with `script-src` enforced, and nothing
+said so.** Not broken controls — no controls, and no error anywhere. Two mechanisms were in play
+and curing one without the other would have cured nothing:
+
+- **No inline script was registered with Hyvä's CSP helper.** Five executable inline `<script>`
+  blocks shipped unregistered, so the policy refused them outright and the component factories
+  never existed. Each now calls `$hyvaCsp->registerInlineScript()`, which adds the block's
+  sha256 hash (full page cache on) or a nonce (cache off) to the header. `recipe/schema.phtml`
+  is `type="application/ld+json"`, which is data and not a `script-src` subject, and is
+  deliberately left alone.
+- **Hyvä switches Alpine to its CSP build by itself** when `script-src` forbids `unsafe-eval`,
+  and that build resolves a dotted path of property and method *names* and nothing else. Every
+  component is now registered with `Alpine.data()` and referenced by a bare identifier, and
+  every expression — calls, negations, ternaries, comparisons, arithmetic, bracket indexes and
+  one inline `x-data` object literal — is a named getter or method. `x-for`'s
+  `(item, index) in path` form is kept: Alpine parses the alias list itself.
+- **`x-model` is gone from every template.** The CSP build implements it by evaluating
+  `<expression> = __placeholder`, an assignment its evaluator cannot resolve, so every bound
+  control was inert under CSP while looking entirely normal — including the recipe-submission
+  repeater, which would then have posted `[]`. Controls now bind `:value` and name a setter on
+  `@input`/`@change`, which is what Hyvä's own CSP theme does in all 320 of its templates.
+- **Anything hidden by default now carries `x-cloak`.** `x-show` only hides once Alpine has
+  evaluated it, so on a page where Alpine never ran the loading spinners and success ticks were
+  all visible at once.
+
+### Fixed — the affiliate drawer called a magic Alpine does not have
+
+**`this.$cleanup(...)` is not an Alpine API**, and the drawer's `init()` called it, so `init()`
+threw `TypeError` every time the drawer rendered — on a plain store exactly as much as on a CSP
+one, with nothing anywhere saying so. Measured against the builds this theme ships: `alpine3.js`
+and `alpine3-csp.js` register nine magics between them (`$data`, `$dispatch`, `$el`, `$id`,
+`$nextTick`, `$refs`, `$root`, `$store`, `$watch`) and `cleanup` is not one of them — `cleanup`
+is the third argument of a *directive* callback, not a component magic. The open event is now
+bound declaratively with `@open-affiliate-drawer.window`, which needs no listener bookkeeping
+because Alpine removes it with the element, and the inert flags are released in `destroy()`,
+which both builds do call. A sweep now checks every `this.$magic` in every template against the
+nine that exist.
+
+### Fixed — controls that did not exist, or lied about the page
+
+- **The "Write a Review" form is a real `<form method="post">` carrying the form key.** The whole
+  UI was inside `<template x-if>`, which renders nothing until Alpine clones it, and there was no
+  form element in the file at all — so where Alpine did not run the page showed no form and no
+  error. Alpine now enhances markup that is already there, and a native post degrades correctly.
+- **The star rating is five native radio buttons in a `<fieldset>` with a `<legend>`.** It was
+  five `<button role="radio">` under a `role="radiogroup"`: five tab stops where the pattern
+  wants one with arrow-key navigation and a roving `tabindex`, and nothing submittable without
+  JavaScript. The browser provides all of that for a real radio group.
+- **The two hidden JSON fields on the submission form carry `value="[]"`.** They had only
+  `:value="…()"`, so before Alpine ran the attribute did not exist and the field submitted the
+  empty string: the controller saved a recipe with no ingredients and no steps and reported
+  success.
+- **The recipe listing's toolbar is a GET form.** There was no form anywhere in the template:
+  selection came only from `x-model` over a JSON blob, no `<option>` carried `selected`, and
+  Clear was `x-show`/`x-cloak`. A filtered URL therefore rendered the correct grid while every
+  dropdown read "All" and there was no Clear — the page contradicted itself. Now the chosen
+  option carries `selected`, the search box carries the keyword, Clear is an `<a href>`, and
+  there is a real submit button, all from the server.
+
+### Fixed — accessibility
+
+- **WCAG 2.2 3.2.2 On Input (Level A).** Changing a filter navigated the whole page after 250 ms
+  and typing a character after 600 ms, so the page reloaded mid-word and focus was thrown to the
+  top of the document. The debounced auto-navigation is gone; the form submits when you ask it to.
+- **WCAG 1.4.3 and 1.4.11, contrast.** `text-gray-400` is 2.60:1 on white and 2.48:1 on the
+  review card, and it was carrying the review date, the affiliate-commission disclosure (the
+  FTC-facing line) and four icon-only buttons. Text is now `text-gray-500` (4.83:1) and
+  icon-only controls `text-gray-600` (7.0:1). Decorative `aria-hidden` graphics are unchanged.
+- **WCAG 2.4.3 Focus Order, in the affiliate drawer.** `close()` did not give focus back to the
+  control that opened it, so focus landed on `<body>`; Tab walked out of the panel; and the page
+  behind stayed reachable. The drawer now stores its opener and restores it, cycles Tab inside
+  the panel, and marks the rest of the page `inert` while open — by inerting each ancestor's
+  other children rather than `#maincontent`, which contains the drawer.
+- The read-only star row's `aria-label` sat on a bare `<span>`, where it is not reliably
+  announced; the row is now `role="img"`.
+
+### Changed
+
+- **The listing's dead AJAX search URL is gone.** The template computed and embedded a
+  `recipes/ajax/search` URL that nothing in the package ever called — there is no fetch or XHR
+  anywhere in it — so every search was already a full page load. Wiring it up is a feature, and
+  it would reintroduce a control that stops working when script is refused; the Luma twin keeps
+  its in-page search because it has a RequireJS component for it. **The two themes are not
+  feature-equivalent here**, and the guides say a page load happens.
+
+### Packaging
+
+- **`docs/MARKETING.txt` no longer ships.** Measured, not assumed:
+  `git archive origin/main | tar -t` gave 47 entries and our Adobe Marketplace listing copy was
+  one of them. It is sales material for a buyer deciding, not documentation for a merchant who
+  has already installed. With the anchored rule the archive is 46 entries. The rule is
+  `/docs/MARKETING.txt export-ignore` — **anchored**, because an unanchored `docs/…` rule also
+  matches `<Package>/docs/…` at any depth, and that over-match once silently dropped 15 files
+  from Mega Menu including two guide PDFs. It is on the FILE and not the directory, for the same
+  reason, so the now-empty `docs/` entry remains.
 
 ### Tests
 
+### Tests
+
+- **The suite was RED and a red suite is a blind oracle.** `TemplateResolverTest`'s
+  `templatePairsOnDisk()` still assumed the pre-split monorepo: it walked up four levels looking
+  for `<root>/Recipes` and `<root>/RecipesHyva`, so after the split its marker guard threw and
+  **six cases errored, including the completeness case written precisely so that drift in
+  `TEMPLATE_MAP` has to fail**. It now resolves its own root three levels up and reads the core
+  from `MAGENTO_ROOT/vendor/bluefairy/module-recipes`, the way the sibling package test already
+  did. The guard still THROWS rather than returning an empty set, because an empty set satisfies
+  every completeness assertion and reads exactly like a clean run. Measured: 40 tests / 146
+  assertions / 6 errors / rc=2 before.
+- **A sweep over all 14 templates for the Alpine CSP build's constraints**, with the build's own
+  evaluator as the reference and a floor under both the templates and the directives examined.
+  It covers the inline-script registration, the `Alpine.data()` registration of every `x-data`,
+  the review form, the hidden JSON defaults, the listing's GET form and the absence of
+  navigation on an input event. Every predicate has a planted specimen, and the construct lists
+  are proved in both directions so the sweep cannot refuse correct markup either.
+- **A contrast sweep** over every class-bearing element, with the decorative exemption pinned to
+  the two graphics that have it, so a third cannot appear quietly.
+- **An accessible-name sweep** over every visible form control, every `<label for>` and every
+  radio group. The base package's own sweep says of this package that "the same sweep runs over
+  its own templates"; it did not, and now it does.
+- **An archive test that runs the real `git archive`** over a `git stash create` snapshot, with a
+  floor on the entry count, a MUST_NOT_SHIP list, a MUST_SHIP positive control and a specimen
+  for every exclusion pattern. `git archive` is the oracle: `git check-attr` answers
+  `unspecified` for a path governed by a directory rule, so it disagrees with the archive about
+  exactly the rules most likely to over-match.
+- **A `.gitattributes` and manifest test**, including that the MARKETING.txt rule is present and
+  anchored — which the archive test cannot see in a single-package repository — and that the PHP
+  constraint admits 8.3, 8.4 and 8.5 and refuses 8.2 and 8.6.
+- **`DataProvidersSurvivePhpUnit12Test`, in both directions.** PHPUnit 12 (Magento 2.4.9) reads
+  only the attribute and this package's local runner is PHPUnit 9.6, which reads only the
+  docblock, so a provider carrying one form dies on one install and passes on the other. Both
+  directions are swept, every named provider must exist, and the self-exclusion is asserted to
+  remove exactly one file.
 - **The cross-package assertions that left with this package are back, here.**
   `TheGuidesAndTheResolverMatchTheCoreTemplatesTest` carries them. What they prove: this package
   replaces the core's Luma templates through one `TemplateResolver` map, and three things can drift
