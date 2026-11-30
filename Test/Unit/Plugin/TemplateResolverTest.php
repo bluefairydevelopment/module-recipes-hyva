@@ -115,7 +115,33 @@ class TemplateResolverTest extends TestCase
         }
     }
 
-    private const PACKAGE_MARKER = 'RecipesHyva/etc/module.xml';
+    /**
+     * The file whose presence proves a directory really is a Magento module
+     * package root and not whatever this test walked up into.
+     */
+    private const PACKAGE_MARKER = 'etc/module.xml';
+
+    /**
+     * A directory proven to be a module package root, or an exception.
+     *
+     * THROWS, never returns a fallback. Every sweep below is driven by what it
+     * finds under these roots; a wrong root finds nothing, and "nothing found"
+     * passes every assertion of completeness it is handed.
+     */
+    private static function assertedPackageRoot(string $root, string $what): string
+    {
+        if (!is_file($root . '/' . self::PACKAGE_MARKER)) {
+            throw new \RuntimeException(sprintf(
+                'resolved %s to %s, which does not contain %s - the path is wrong and this sweep '
+                . 'was about to examine somebody else\'s package, or nothing at all',
+                $what,
+                $root,
+                self::PACKAGE_MARKER
+            ));
+        }
+
+        return $root;
+    }
 
     /**
      * M2MAP-410. THE MAP IS DERIVED FROM DISK, NOT COPIED BY HAND.
@@ -133,23 +159,44 @@ class TemplateResolverTest extends TestCase
      *
      * The pairs on disk are the oracle now.
      *
+     * THE TWO ROOTS ARE NO LONGER SIBLINGS IN ONE TREE. This package left the
+     * monorepo on 2026-11-27, and this helper kept walking up four levels to
+     * look for `<root>/Recipes` and `<root>/RecipesHyva`. Four levels now lands
+     * in the directory ABOVE this package, which has neither, so the marker
+     * guard threw and six cases errored - including the one completeness case
+     * written precisely so that drift in TEMPLATE_MAP has to fail.
+     *
+     * Its own root is three levels up (Test/Unit/Plugin -> package root). The
+     * core is an installed dependency, read the way the sibling class
+     * Test/Unit/Package/TheGuidesAndTheResolverMatchTheCoreTemplatesTest.php
+     * reads it: MAGENTO_ROOT/vendor/bluefairy/module-recipes.
+     *
+     * THE GUARD STILL THROWS rather than returning an empty set. An empty set
+     * satisfies every assertion below and reads exactly like a clean run.
+     *
      * @return array<string, string> Luma template id => Hyva template id
      */
     private static function templatePairsOnDisk(): array
     {
-        $root = dirname(__DIR__, 4);
+        $hyvaRoot = self::assertedPackageRoot(dirname(__DIR__, 3), 'this package');
 
-        if (!is_file($root . '/' . self::PACKAGE_MARKER)) {
-            throw new \RuntimeException(sprintf(
-                'walked up to %s, which does not contain %s - the directory depth is wrong and '
-                . 'this sweep was about to examine somebody else\'s package',
-                $root,
-                self::PACKAGE_MARKER
-            ));
+        $magento = getenv('MAGENTO_ROOT') ?: '';
+
+        if ($magento === '') {
+            throw new \RuntimeException(
+                'MAGENTO_ROOT is not set, so the installed bluefairy/module-recipes cannot be '
+                . 'found and the Luma half of every pair is unreadable. Run: '
+                . 'MAGENTO_ROOT=/path/to/magento /path/to/magento/vendor/bin/phpunit -c phpunit.xml.dist'
+            );
         }
 
-        $base = $root . '/Recipes/view/frontend/templates';
-        $hyva = $root . '/RecipesHyva/view/frontend/templates';
+        $coreRoot = self::assertedPackageRoot(
+            $magento . '/vendor/bluefairy/module-recipes',
+            'the installed bluefairy/module-recipes'
+        );
+
+        $base = $coreRoot . '/view/frontend/templates';
+        $hyva = $hyvaRoot . '/view/frontend/templates';
 
         $pairs = [];
 
@@ -242,7 +289,7 @@ class TemplateResolverTest extends TestCase
         self::assertIsArray($map);
         $expected = count($map);
 
-        $features = (string) file_get_contents(dirname(__DIR__, 4) . '/RecipesHyva/FEATURES.md');
+        $features = (string) file_get_contents(dirname(__DIR__, 3) . '/FEATURES.md');
 
         self::assertSame(
             1,

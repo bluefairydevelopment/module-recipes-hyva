@@ -2,7 +2,7 @@
 
 **Free and open source (MIT).** The Hyvä theme companion for the paid `bluefairy/module-recipes` extension. Published on packagist.org; the core module is sold separately.
 
-Hyvä theme companion for [BlueFairy_Recipes](https://hyva.bluefairydevelopment.com/recipes.html). Replaces all Luma frontend templates with Tailwind CSS and Alpine.js equivalents, makes the recipe listing's search and filters submit themselves (the page reloads with the results), and registers Hyvä-native layout handles.
+Hyvä theme companion for [BlueFairy_Recipes](https://hyva.bluefairydevelopment.com/recipes.html). Replaces all Luma frontend templates with Tailwind CSS and Alpine.js equivalents, gives the recipe listing a server-rendered filter and search form (submitting it reloads the page with the results), and registers Hyvä-native layout handles.
 
 **This package is MIT-licensed and free.** It is not part of the core extension's licence agreement, and no licence key or purchase covers it. The core module it extends, `bluefairy/module-recipes`, is sold separately.
 
@@ -69,11 +69,32 @@ The module registers a `TemplateResolver` plugin that intercepts `getTemplate()`
 - `hyva_blue_recipe_index_view` — recipe detail
 - `hyva_blue_recipe_index_submit` — submission form
 
-### Alpine.js enhancements
+### Storefront behaviour
 
-- **Recipe listing** — the search and the filters submit themselves: the page reloads with the results about 600 ms after you stop typing and 250 ms after you change a filter, so no button needs pressing
+- **Recipe listing** — the filters and the keyword search are a plain GET form. Press **Search** or **Apply**, or Enter in the search box, and the page reloads with the results. The chosen option carries `selected` and the search box carries the keyword, both rendered by the server, so the controls always state the page you are actually on. There is no JavaScript in this template at all.
 - **Add to Cart** — reactive button state (loading spinner → success tick) on ingredient cart submission
-- **Affiliate drawer** — off-canvas drawer controlled by Alpine `x-data` toggle; it is marked `role="dialog"` with `aria-modal="true"`, moves focus to its close button when opened, and closes on the Escape key and on a click on the backdrop
+- **Write a review** — a real `<form method="post">` carrying the form key. Alpine submits it in the background and shows a thank-you panel; where Alpine is unavailable the same form posts normally and the page comes back with a message. The rating is five native radio buttons, so it is one tab stop with arrow-key selection and it submits without JavaScript.
+- **Submit a recipe** — the ingredient and step rows are added by Alpine. The two hidden JSON fields carry `value="[]"` from the server, so a form submitted before Alpine has run posts an empty list rather than an empty string.
+- **Affiliate drawer** — off-canvas drawer, `role="dialog"` with `aria-modal="true"`. It moves focus to its close button when opened, keeps Tab inside the panel, marks the rest of the page `inert` while it is open, closes on the Escape key and on a click on the backdrop, and returns focus to the control that opened it.
+
+### Content Security Policy
+
+Hyvä switches Alpine to its **CSP build** on its own whenever your `script-src` policy forbids
+`unsafe-eval`, and that build resolves property and method *names* only — a call, an operator,
+a ternary or a bracket index in a directive resolves to nothing and the control silently does
+not run. So, in this package:
+
+- every inline `<script>` is registered with Hyvä's CSP helper (`$hyvaCsp->registerInlineScript()`),
+  which adds its hash or a nonce to the header;
+- every Alpine component is registered with `Alpine.data()` and referenced by a bare name, with
+  no expression in any directive — named getters and methods instead;
+- no template uses `x-model`, which the CSP build cannot write back through;
+- every control that matters is server-rendered markup, enhanced by Alpine rather than created
+  by it.
+
+The intent is that these templates behave the same on a store with CSP enforced and on one
+without. If you run CSP, the storefront policies live under
+**Stores → Configuration → Security → Content Security Policy**.
 
 ---
 
@@ -113,9 +134,13 @@ php bin/magento cache:flush
 - Run `php bin/magento setup:di:compile && php bin/magento cache:flush`
 - Confirm your active theme extends the Hyvä base theme
 
-**Filter/search does nothing when I type or change a filter**
+**The filters do not apply**
+- The listing toolbar is a form: choose your filters and press **Apply** or **Search**. It does not submit on its own, by design — a page that reloads mid-word throws focus to the top of the document (WCAG 2.2 3.2.2 On Input)
 - Confirm `BlueFairy_RecipesHyva` is enabled (not just `BlueFairy_Recipes`)
-- Check browser console for Alpine.js errors — ensure Hyvä's `alpine.js` bundle is loading
+
+**A button or drawer does nothing, and the console says "Alpine is unable to interpret the following expression"**
+- That is the Alpine CSP build refusing a directive. Nothing in this package's own templates should produce it — if one does, please report it with the expression from the console
+- Check the same page with a child theme override removed: an override written for the plain Alpine build will fail this way under CSP
 
 **Tailwind utility classes missing (unstyled output)**
 - Run `php bin/magento hyva:config:generate`, confirm `app/etc/hyva-themes.json` has an entry whose `src` is `vendor/bluefairy/module-recipes-hyva`, and rebuild the theme CSS

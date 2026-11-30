@@ -5,7 +5,7 @@ BlueFairy_RecipesHyva — Marketing Content
 3-SENTENCE SUMMARY
 ------------------
 
-BlueFairy_RecipesHyva is the Hyvä theme companion for BlueFairy_Recipes, free and open source under the MIT licence. It replaces all 14 Luma frontend templates with Tailwind CSS and Alpine.js equivalents, giving you a keyword search and filters on the recipe listing that submit themselves, reactive add-to-cart feedback for ingredient linking, and an off-canvas affiliate drawer. No layout XML changes are needed: a single TemplateResolver plugin auto-swaps templates when the Hyvä theme is active.
+BlueFairy_RecipesHyva is the Hyvä theme companion for BlueFairy_Recipes, free and open source under the MIT licence. It replaces all 14 Luma frontend templates with Tailwind CSS and Alpine.js equivalents, giving you keyword search and filters on the recipe listing, reactive add-to-cart feedback for ingredient linking, and an off-canvas affiliate drawer — all written to work on a storefront with Content Security Policy enforced. No layout XML changes are needed: a single TemplateResolver plugin auto-swaps templates when the Hyvä theme is active.
 
 
 HTML LONG DESCRIPTION
@@ -24,9 +24,11 @@ HTML LONG DESCRIPTION
     <h2>What You Get</h2>
     <ul>
       <li><strong>14 Hyvä templates</strong> — recipe listing, recipe detail, writer listing, writer profile, ingredients, steps, nutrition, schema (JSON-LD), reviews, social share, submission form, featured widget, the product page tab, and the affiliate drawer. All rendered with Tailwind CSS utility classes.</li>
-      <li><strong>Self-submitting filter and search</strong> — the recipe listing reloads with the results about 600 ms after keyword typing stops and 250 ms after a taxonomy filter changes, so no button needs pressing.</li>
+      <li><strong>Filter and search that state the page you are on</strong> — the recipe listing's toolbar is an ordinary form: pick your filters, press Apply, and the page reloads with the results. The chosen option and the keyword come from the server, so a shared or bookmarked filter URL shows its own settings in the controls.</li>
       <li><strong>Reactive add-to-cart</strong> — Alpine.js manages the ingredient "Add Store Ingredients to Cart" button state: idle → loading spinner → success tick. No full-page refresh.</li>
-      <li><strong>Off-canvas affiliate drawer</strong> — affiliate ingredient links open in a smooth slide-in panel (links in the drawer carry <code>rel="nofollow"</code>; the links in the ingredient list carry <code>rel="sponsored"</code>). Opens as a dialog, closes with the Escape key and on an outside click.</li>
+      <li><strong>Off-canvas affiliate drawer</strong> — affiliate ingredient links open in a smooth slide-in panel (links in the drawer carry <code>rel="nofollow"</code>; the links in the ingredient list carry <code>rel="sponsored"</code>). Opens as a dialog, keeps the keyboard inside it, closes with the Escape key and on an outside click, and gives focus back to the button that opened it.</li>
+      <li><strong>Built for Content Security Policy</strong> — Hyvä switches Alpine to its CSP build on its own when your policy forbids <code>unsafe-eval</code>. Every inline script here is registered with Hyvä's CSP helper and every component is registered by name, with no expression in any directive, so the storefront is meant to behave the same with CSP enforced and without it.</li>
+      <li><strong>Accessible by default</strong> — real forms with form keys, a native radio group for the star rating, labelled controls, and muted text at WCAG AA contrast.</li>
       <li><strong>Hyvä-native layout handles</strong> — three dedicated handles (<code>hyva_blue_recipe_index_index</code>, <code>hyva_blue_recipe_index_view</code>, <code>hyva_blue_recipe_index_submit</code>) for Hyvä-specific layout targeting.</li>
       <li><strong>Zero configuration</strong> — the <code>TemplateResolver</code> plugin detects the active theme and swaps templates automatically. No admin config changes or layout XML edits needed.</li>
     </ul>

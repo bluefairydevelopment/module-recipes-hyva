@@ -4,46 +4,100 @@
  * Hyva recipe submission template — Alpine blueRecipeSubmit component.
  * Replaces the Luma IIFE DOM manipulation with Alpine reactive arrays.
  *
+ * THE TWO HIDDEN JSON FIELDS CARRIED NO DEFAULT. They were
+ * `:value="ingredientsJson()"` and `:value="stepsJson()"` with no `value`
+ * attribute, so until Alpine had evaluated them the attribute did not exist and
+ * the field submitted the empty string. Wherever Alpine never ran - and Hyva
+ * switches to the Alpine CSP build by itself when script-src forbids eval,
+ * where a CALL in a directive is unevaluable - the form posted with no
+ * ingredients and no steps and the controller saved a recipe with neither,
+ * telling the submitter it had worked. The Luma twin has `value="[]"`; so does
+ * this one now, alongside the binding, so the attribute is already right before
+ * Alpine touches it.
+ *
+ * NO x-model, AND THAT IS THE OTHER HALF OF THE SAME DEFECT. The CSP Alpine
+ * build implements x-model by evaluating `<expression> = __placeholder`, which
+ * its evaluator cannot resolve - it splits on `.` and walks the scope. So every
+ * repeater input was unbound under CSP: rows could be added and typed into
+ * while the component's arrays stayed empty, and `value="[]"` would then be
+ * faithfully submitted. Hyva's own CSP theme uses x-model in zero of its 320
+ * templates; it binds `:value` and names a setter on @input, which is what
+ * these rows do. A setter reads its row from `this.index`, the x-for scope,
+ * because the CSP build cannot pass an argument either.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\Submit $block
  * @var \Magento\Framework\Escaper $escaper
+ * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
  */
+
+use Hyva\Theme\ViewModel\HyvaCsp;
+
+$hyvaCsp = $viewModels->require(HyvaCsp::class);
 ?>
 <script>
-function blueRecipeSubmit() {
-    return {
-        ingredients: [],
-        steps: [],
-        addIngredient() {
-            this.ingredients.push({ measure: '', label: '', type: '', url: '' });
-        },
-        removeIngredient(index) {
-            this.ingredients.splice(index, 1);
-        },
-        addStep() {
-            this.steps.push({ instruction: '' });
-        },
-        removeStep(index) {
-            this.steps.splice(index, 1);
-        },
-        ingredientsJson() {
-            return JSON.stringify(this.ingredients.map(i => ({
-                measure: i.measure,
-                label:   i.label,
-                type:    i.type,
-                url:     i.url
-            })));
-        },
-        stepsJson() {
-            return JSON.stringify(this.steps.map((s, i) => ({
-                sort_order:  i + 1,
-                instruction: s.instruction
-            })));
-        }
-    };
-}
-</script>
+    function blueRecipeSubmit() {
+        return {
+            ingredients: [],
+            steps: [],
+            addIngredient() {
+                this.ingredients.push({ measure: '', label: '', type: '', url: '' });
+            },
+            removeIngredient() {
+                this.ingredients.splice(this.index, 1);
+            },
+            addStep() {
+                this.steps.push({ instruction: '' });
+            },
+            removeStep() {
+                this.steps.splice(this.index, 1);
+            },
+            // The row setters. `this.index` is the x-for scope variable, which
+            // is how the CSP build gets a per-row argument.
+            setIngredientMeasure(event) {
+                this.ingredients[this.index].measure = event.target.value;
+            },
+            setIngredientLabel(event) {
+                this.ingredients[this.index].label = event.target.value;
+            },
+            setIngredientType(event) {
+                this.ingredients[this.index].type = event.target.value;
+            },
+            setIngredientUrl(event) {
+                this.ingredients[this.index].url = event.target.value;
+            },
+            setStepInstruction(event) {
+                this.steps[this.index].instruction = event.target.value;
+            },
+            // NAMED, because `index + 1` is an operator.
+            stepNumber() {
+                return this.index + 1;
+            },
+            ingredientsJson() {
+                return JSON.stringify(this.ingredients.map(i => ({
+                    measure: i.measure,
+                    label:   i.label,
+                    type:    i.type,
+                    url:     i.url
+                })));
+            },
+            stepsJson() {
+                return JSON.stringify(this.steps.map((s, i) => ({
+                    sort_order:  i + 1,
+                    instruction: s.instruction
+                })));
+            }
+        };
+    }
 
-<div class="blue-recipe-submit max-w-3xl mx-auto py-8" x-data="blueRecipeSubmit()">
+    window.addEventListener(
+        'alpine:init',
+        () => Alpine.data('blueRecipeSubmit', blueRecipeSubmit),
+        { once: true }
+    );
+</script>
+<?php $hyvaCsp->registerInlineScript() ?>
+
+<div class="blue-recipe-submit max-w-3xl mx-auto py-8" x-data="blueRecipeSubmit">
     <h1 class="mb-6 text-2xl font-bold text-gray-900"><?= $escaper->escapeHtml(__('Submit a Recipe')) ?></h1>
 
     <?php if (!$block->canSubmit()): ?>
@@ -149,32 +203,39 @@ function blueRecipeSubmit() {
                 <template x-for="(ingredient, index) in ingredients" :key="index">
                     <div class="flex flex-wrap gap-2 items-start">
                         <input type="text"
-                               x-model="ingredient.measure"
+                               :value="ingredient.measure"
+                               @input="setIngredientMeasure"
                                placeholder="<?= $escaper->escapeHtmlAttr(__('Amount (e.g. 1 cup)')) ?>"
                                aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient amount')) ?>"
                                class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="50"/>
                         <input type="text"
-                               x-model="ingredient.label"
+                               :value="ingredient.label"
+                               @input="setIngredientLabel"
                                placeholder="<?= $escaper->escapeHtmlAttr(__('Ingredient name')) ?>"
                                aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient name')) ?>"
                                class="flex-1 min-w-[8rem] rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="255"/>
                         <input type="text"
-                               x-model="ingredient.type"
+                               :value="ingredient.type"
+                               @input="setIngredientType"
                                placeholder="<?= $escaper->escapeHtmlAttr(__('Type (e.g. produce)')) ?>"
                                aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient type')) ?>"
                                class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="100"/>
                         <input type="url"
-                               x-model="ingredient.url"
+                               :value="ingredient.url"
+                               @input="setIngredientUrl"
                                placeholder="<?= $escaper->escapeHtmlAttr(__('Affiliate URL')) ?>"
                                aria-label="<?= $escaper->escapeHtmlAttr(__('Affiliate URL, optional')) ?>"
                                class="w-40 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="2048"/>
+                        <?php /* text-gray-600 (7.0:1), not text-gray-400
+                                 (2.60:1): an icon-only control owes 3:1 as a
+                                 non-text element. WCAG 1.4.11. */ ?>
                         <button type="button"
-                                @click="removeIngredient(index)"
-                                class="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-400"
+                                @click="removeIngredient"
+                                class="rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-400"
                                 aria-label="<?= $escaper->escapeHtmlAttr(__('Remove ingredient')) ?>">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -184,14 +245,14 @@ function blueRecipeSubmit() {
                 </template>
             </div>
             <button type="button"
-                    @click="addIngredient()"
+                    @click="addIngredient"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                 </svg>
                 <?= $escaper->escapeHtml(__('Add Ingredient')) ?>
             </button>
-            <input type="hidden" name="ingredients_json" :value="ingredientsJson()"/>
+            <input type="hidden" name="ingredients_json" value="[]" :value="ingredientsJson"/>
         </fieldset>
 
         <!-- Steps -->
@@ -201,17 +262,18 @@ function blueRecipeSubmit() {
                 <template x-for="(step, index) in steps" :key="index">
                     <div class="flex gap-3 items-start">
                         <span class="mt-2 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700"
-                              x-text="index + 1"
+                              x-text="stepNumber"
                               aria-hidden="true"></span>
-                        <textarea x-model="step.instruction"
+                        <textarea :value="step.instruction"
+                                  @input="setStepInstruction"
                                   placeholder="<?= $escaper->escapeHtmlAttr(__('Describe this step...')) ?>"
                                   aria-label="<?= $escaper->escapeHtmlAttr(__('Step description')) ?>"
                                   class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                   rows="2"
                                   maxlength="2000"></textarea>
                         <button type="button"
-                                @click="removeStep(index)"
-                                class="mt-0.5 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-400"
+                                @click="removeStep"
+                                class="mt-0.5 rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-400"
                                 aria-label="<?= $escaper->escapeHtmlAttr(__('Remove step')) ?>">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -221,14 +283,14 @@ function blueRecipeSubmit() {
                 </template>
             </div>
             <button type="button"
-                    @click="addStep()"
+                    @click="addStep"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                 </svg>
                 <?= $escaper->escapeHtml(__('Add Step')) ?>
             </button>
-            <input type="hidden" name="steps_json" :value="stepsJson()"/>
+            <input type="hidden" name="steps_json" value="[]" :value="stepsJson"/>
         </fieldset>
 
         <?php /* The form has no Categories fieldset: the submit controller reads no

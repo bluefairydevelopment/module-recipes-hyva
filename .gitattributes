@@ -27,3 +27,25 @@ phpunit.xml.dist export-ignore
 phpunit.xml export-ignore
 phpstan.neon.dist export-ignore
 phpcs.xml.dist export-ignore
+
+# OUR MARKETPLACE LISTING COPY, WHICH A MERCHANT HAS NO USE FOR.
+#
+# Measured, not assumed: `git archive origin/main | tar -t` gave 47 entries and
+# docs/MARKETING.txt was one of them. It is sales material for a buyer deciding,
+# not documentation for a merchant who has already installed, and Jennifer ruled
+# on 2026-11-28 that it must not ship at all.
+#
+# ANCHORED, with a leading slash. Unanchored, `docs/MARKETING.txt` also matches
+# `<Package>/docs/MARKETING.txt` anywhere below the root, and that over-match
+# once silently dropped 15 files from Mega Menu including two guide PDFs. This
+# package is its own root, so the anchor costs nothing and the habit is what
+# matters.
+#
+# `git archive` is the oracle here, never `git check-attr`: check-attr answers
+# `unspecified` for a path governed by a directory rule such as `Test/`, so it
+# disagrees with the archive about exactly the rules most likely to over-match.
+/docs/MARKETING.txt export-ignore
+
+# Our ignore rules, which exist only to keep a local PHPUnit cache file out of
+# the repository. A merchant receives neither.
+/.gitignore export-ignore

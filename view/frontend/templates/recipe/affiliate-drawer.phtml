@@ -4,11 +4,33 @@
  * Hyva affiliate drawer template — Alpine affiliateList off-canvas component.
  * Triggered by 'open-affiliate-drawer' custom event from ingredientCart component.
  *
+ * THE COMPONENT USED TO BE AN INLINE OBJECT LITERAL IN x-data. Hyva switches
+ * Alpine to the CSP build whenever script-src forbids eval, and that build
+ * resolves property and method NAMES only - it splits the expression on `.` and
+ * walks the scope. A `{ ... }` literal, a call, an operator or a ternary all
+ * resolve to undefined and the directive silently does not run, so the whole
+ * drawer was dead on a store with CSP enforced: no error, no 500, just a button
+ * that opens nothing. Hence Alpine.data() and a bare identifier.
+ *
+ * A MODAL OWES THE KEYBOARD THREE THINGS and this had one of them. Escape
+ * closed it and focus moved to the close button on open; focus was never given
+ * back to whatever opened it, Tab walked straight out of the panel into the page
+ * behind, and that page stayed reachable to a screen reader. WCAG 2.4.3 Focus
+ * Order and 2.1.2 No Keyboard Trap (the inverse failure - nothing held it in).
+ *
+ * THE BACKGROUND IS INERTED BY SIBLING, NOT BY #maincontent. The layout renders
+ * this block inside the `content` container, so `#maincontent` CONTAINS the
+ * drawer: inerting it would inert the dialog too. Walking up from this element
+ * and inerting each ancestor's other children gives the same result wherever
+ * the block is placed, and only clears the elements it actually set.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\View $block
  * @var \Magento\Framework\Escaper $escaper
+ * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
  */
 
 use BlueFairy\Recipes\Api\Data\IngredientInterface;
+use Hyva\Theme\ViewModel\HyvaCsp;
 
 $ingredients = $block->getIngredients();
 $affiliateIngredients = [];
@@ -22,24 +44,127 @@ foreach ($ingredients as $ingredient) {
 if (empty($affiliateIngredients)) {
     return;
 }
+
+$hyvaCsp = $viewModels->require(HyvaCsp::class);
 ?>
+<script>
+    function blueAffiliateDrawer() {
+        return {
+            open: false,
+            opener: null,
+            inerted: [],
+            // THE OPEN EVENT IS BOUND DECLARATIVELY, on the element, and that is a
+            // bug fix and not a tidy-up. This used to register the listener by
+            // hand in init() and unregister it through `this.$cleanup(...)` -
+            // AND THERE IS NO $cleanup MAGIC IN ALPINE. Measured against the
+            // builds this theme ships: alpine3.js and alpine3-csp.js register
+            // nine magics between them ($data, $dispatch, $el, $id, $nextTick,
+            // $refs, $root, $store, $watch) and `cleanup` is not one of them. So
+            // init() threw TypeError every time the drawer rendered, on a plain
+            // store as much as a CSP one. `@open-affiliate-drawer.window` needs
+            // no listener bookkeeping: Alpine removes it with the element.
+            destroy() {
+                // Only the inert flags need undoing, and only the ones we set.
+                this.releaseBackground();
+            },
+            openDrawer(event) {
+                // WHAT OPENED IT, so close() can hand focus back. The opener
+                // sends it in the event; document.activeElement is the fallback
+                // for anything dispatching the event by hand.
+                this.opener = (event && event.detail && event.detail.opener) || document.activeElement;
+                this.open = true;
+                this.holdBackground();
+                this.$nextTick(() => {
+                    this.$refs.closeBtn?.focus();
+                });
+            },
+            close() {
+                if (!this.open) {
+                    return;
+                }
+                this.open = false;
+                this.releaseBackground();
+
+                const opener = this.opener;
+                this.opener = null;
+                if (opener && opener.isConnected && typeof opener.focus === 'function') {
+                    opener.focus();
+                }
+            },
+            holdBackground() {
+                this.releaseBackground();
+                let node = this.$el;
+                while (node && node.parentElement) {
+                    for (const sibling of node.parentElement.children) {
+                        // Never touch one that was already inert: this must put
+                        // the page back exactly as it found it.
+                        if (sibling !== node && !sibling.inert) {
+                            sibling.inert = true;
+                            this.inerted.push(sibling);
+                        }
+                    }
+                    node = node.parentElement;
+                }
+            },
+            releaseBackground() {
+                this.inerted.forEach((element) => {
+                    element.inert = false;
+                });
+                this.inerted = [];
+            },
+            // TAB CYCLES INSIDE THE PANEL. Read from event.key rather than an
+            // Alpine key modifier so that Shift+Tab reaches this handler on any
+            // Alpine build.
+            onKeydown(event) {
+                if (!this.open || event.key !== 'Tab') {
+                    return;
+                }
+
+                const panel = this.$refs.panel;
+                if (!panel) {
+                    return;
+                }
+
+                const focusable = Array.from(panel.querySelectorAll(
+                    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]),'
+                    + ' textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                )).filter((element) => element.offsetParent !== null);
+
+                if (focusable.length === 0) {
+                    return;
+                }
+
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                const active = document.activeElement;
+                const outside = !panel.contains(active);
+
+                if (event.shiftKey && (active === first || outside)) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && (active === last || outside)) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        };
+    }
+
+    window.addEventListener(
+        'alpine:init',
+        () => Alpine.data('blueAffiliateDrawer', blueAffiliateDrawer),
+        { once: true }
+    );
+</script>
+<?php $hyvaCsp->registerInlineScript() ?>
 <div
     class="fixed inset-0 z-50"
-    x-data="{
-        open: false,
-        init() {
-            const handler = () => {
-                this.open = true;
-                this.$nextTick(() => { this.$refs.closeBtn?.focus(); });
-            };
-            window.addEventListener('open-affiliate-drawer', handler);
-            this.$cleanup(() => window.removeEventListener('open-affiliate-drawer', handler));
-        },
-        close() { this.open = false; }
-    }"
+    x-data="blueAffiliateDrawer"
     x-show="open"
     x-cloak
-    @keydown.escape.window="close()"
+    @open-affiliate-drawer.window="openDrawer"
+    @keydown.escape.window="close"
+    @keydown="onKeydown"
     role="dialog"
     aria-modal="true"
     aria-labelledby="affiliate-drawer-title"
@@ -54,13 +179,14 @@ if (empty($affiliateIngredients)) {
         x-transition:leave="ease-in duration-150"
         x-transition:leave-start="opacity-100"
         x-transition:leave-end="opacity-0"
-        @click="close()"
+        @click="close"
         aria-hidden="true"
     ></div>
 
     <!-- Drawer Panel -->
     <div
         class="absolute right-0 top-0 h-full w-full max-w-sm bg-white shadow-xl flex flex-col"
+        x-ref="panel"
         x-show="open"
         x-transition:enter="transform transition ease-out duration-300"
         x-transition:enter-start="translate-x-full"
@@ -74,10 +200,14 @@ if (empty($affiliateIngredients)) {
             <h3 id="affiliate-drawer-title" class="text-base font-semibold text-gray-900">
                 <?= $escaper->escapeHtml(__('Shop Affiliate Ingredients')) ?>
             </h3>
+            <?php /* text-gray-600 (7.0:1), not text-gray-400 (2.60:1). An
+                     icon-only control carries its whole meaning in the glyph,
+                     so the glyph is a non-text element and owes 3:1. WCAG
+                     1.4.11. */ ?>
             <button
                 type="button"
-                class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                @click="close()"
+                class="rounded-md p-1.5 text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                @click="close"
                 aria-label="<?= $escaper->escapeHtmlAttr(__('Close affiliate ingredients drawer')) ?>"
                 x-ref="closeBtn"
             >
@@ -119,7 +249,10 @@ if (empty($affiliateIngredients)) {
 
         <!-- Footer -->
         <div class="border-t border-gray-200 px-4 py-3">
-            <p class="text-xs text-gray-400">
+            <?php /* THE FTC DISCLOSURE, at text-gray-500 (4.83:1) rather than
+                     text-gray-400 (2.60:1). The one line on the page a regulator
+                     cares about was the hardest to read on it. WCAG 1.4.3. */ ?>
+            <p class="text-xs text-gray-500">
                 <?= $escaper->escapeHtml(__('Affiliate links may earn us a commission at no extra cost to you.')) ?>
             </p>
         </div>

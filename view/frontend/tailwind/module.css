@@ -8,13 +8,20 @@
  *
  * A GLOB IS ENOUGH FOR THIS MODULE, and the reason is worth stating because it
  * is not "there are no dynamic classes". recipe/share.phtml assembles its class
- * at RUNTIME from a PHP map, and recipe/reviews.phtml has three :class
- * expressions. Tailwind's scanner is a plain-text scan of the file, and every
+ * at RUNTIME from a PHP map, and recipe/reviews.phtml decides two class strings
+ * in JavaScript. Tailwind's scanner is a plain-text scan of the file, and every
  * token in both - bg-[#1877F2], from-[#833AB4], text-yellow-400, border-red-400
  * and the rest - appears LITERALLY in the .phtml it scans. If a future change
  * built a class name from a config value or a variable, the glob would stop
  * covering it and an @source inline(...) safelist would be needed. There is a
  * unit test asserting exactly that.
+ *
+ * THE CSP CURE MOVED TWO OF THOSE STRINGS AND DID NOT MOVE THEM OUT OF REACH.
+ * reviews.phtml's error classes used to sit in a `:class` ternary in the markup;
+ * they are now returned by nicknameClass() and reviewTextClass() in the inline
+ * <script> of the SAME FILE, which the same glob scans as plain text. The
+ * rating's peer-checked:* utilities are literal in the markup. Nothing here is
+ * assembled from a variable, and the unit test is what keeps that true.
  *
  * Regenerate after installing or upgrading:
  *   bin/magento hyva:config:generate && (cd <theme>/web/tailwind && npm run build)
