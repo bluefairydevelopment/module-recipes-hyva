@@ -40,7 +40,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             ingredients: [],
             steps: [],
             addIngredient() {
-                this.ingredients.push({ measure: '', label: '', type: '', url: '' });
+                this.ingredients.push({ measure: '', label: '' });
             },
             removeIngredient() {
                 this.ingredients.splice(this.index, 1);
@@ -59,12 +59,6 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             setIngredientLabel(event) {
                 this.ingredients[this.index].label = event.target.value;
             },
-            setIngredientType(event) {
-                this.ingredients[this.index].type = event.target.value;
-            },
-            setIngredientUrl(event) {
-                this.ingredients[this.index].url = event.target.value;
-            },
             setStepInstruction(event) {
                 this.steps[this.index].instruction = event.target.value;
             },
@@ -72,12 +66,14 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             stepNumber() {
                 return this.index + 1;
             },
+            // measure and label only: they are the two keys the approval reads
+            // (PromotesSubmissionToRecipe). A field it does not read is a field the
+            // shopper fills in for nothing, which is why the type and affiliate URL
+            // inputs were removed here as they were from the core's Luma form.
             ingredientsJson() {
                 return JSON.stringify(this.ingredients.map(i => ({
                     measure: i.measure,
-                    label:   i.label,
-                    type:    i.type,
-                    url:     i.url
+                    label:   i.label
                 })));
             },
             stepsJson() {
@@ -216,20 +212,6 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                                aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient name')) ?>"
                                class="flex-1 min-w-[8rem] rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="255"/>
-                        <input type="text"
-                               :value="ingredient.type"
-                               @input="setIngredientType"
-                               placeholder="<?= $escaper->escapeHtmlAttr(__('Type (e.g. produce)')) ?>"
-                               aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient type')) ?>"
-                               class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                               maxlength="100"/>
-                        <input type="url"
-                               :value="ingredient.url"
-                               @input="setIngredientUrl"
-                               placeholder="<?= $escaper->escapeHtmlAttr(__('Affiliate URL')) ?>"
-                               aria-label="<?= $escaper->escapeHtmlAttr(__('Affiliate URL, optional')) ?>"
-                               class="w-40 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                               maxlength="2048"/>
                         <?php /* text-gray-600 (7.0:1), not text-gray-400
                                  (2.60:1): an icon-only control owes 3:1 as a
                                  non-text element. WCAG 1.4.11. */ ?>
