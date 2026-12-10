@@ -46,7 +46,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 this.ingredients.splice(this.index, 1);
             },
             addStep() {
-                this.steps.push({ instruction: '' });
+                this.steps.push({ description: '' });
             },
             removeStep() {
                 this.steps.splice(this.index, 1);
@@ -59,8 +59,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             setIngredientLabel(event) {
                 this.ingredients[this.index].label = event.target.value;
             },
-            setStepInstruction(event) {
-                this.steps[this.index].instruction = event.target.value;
+            setStepDescription(event) {
+                this.steps[this.index].description = event.target.value;
             },
             // NAMED, because `index + 1` is an operator.
             stepNumber() {
@@ -76,10 +76,12 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     label:   i.label
                 })));
             },
+            // `description`: the key the approval promotes and the moderator's
+            // submission view shows (the core's Luma form sends the same).
             stepsJson() {
                 return JSON.stringify(this.steps.map((s, i) => ({
                     sort_order:  i + 1,
-                    instruction: s.instruction
+                    description: s.description
                 })));
             }
         };
@@ -246,8 +248,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <span class="mt-2 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700"
                               x-text="stepNumber"
                               aria-hidden="true"></span>
-                        <textarea :value="step.instruction"
-                                  @input="setStepInstruction"
+                        <textarea :value="step.description"
+                                  @input="setStepDescription"
                                   placeholder="<?= $escaper->escapeHtmlAttr(__('Describe this step...')) ?>"
                                   aria-label="<?= $escaper->escapeHtmlAttr(__('Step description')) ?>"
                                   class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"

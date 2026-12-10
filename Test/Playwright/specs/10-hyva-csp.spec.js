@@ -121,7 +121,7 @@ test('the review form validates in the browser: Alpine runs', async ({ page }) =
     await assertClean(page, found, 'review form');
 });
 
-test('the recipe submission form adds and removes rows: Alpine runs', async ({ page }) => {
+test('the recipe submission form adds and removes rows and posts steps as description: Alpine runs', async ({ page }) => {
     const found = await watch(page);
     await visit(page, '/recipes/index/submit/', 'submission form');
 
@@ -138,6 +138,15 @@ test('the recipe submission form adds and removes rows: Alpine runs', async ({ p
     const stepsBefore = await steps.count();
     await page.locator('button[\\@click="addStep"]').click();
     await expect(steps).toHaveCount(stepsBefore + 1);
+
+    // What the form will POST for the steps: the text under `description`, the key the core's moderator view and its
+    // approval read. Sent as `instruction`, the moderator saw "No steps were submitted."
+    await page.locator('textarea[aria-label="Step description"]').last().fill('Mix everything.');
+    const posted = JSON.parse(await page.locator('input[name="steps_json"]').inputValue());
+    expect(posted[posted.length - 1], 'the last step row as the form will post it').toEqual({
+        sort_order: posted.length,
+        description: 'Mix everything.'
+    });
 
     await page.waitForTimeout(1000);
     await assertClean(page, found, 'submission form');
