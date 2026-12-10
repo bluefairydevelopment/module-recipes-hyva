@@ -121,7 +121,7 @@ test('the review form validates in the browser: Alpine runs', async ({ page }) =
     await assertClean(page, found, 'review form');
 });
 
-test('the recipe submission form adds and removes rows and posts steps as description: Alpine runs', async ({ page }) => {
+test('the recipe submission form adds and removes rows: Alpine runs', async ({ page }) => {
     const found = await watch(page);
     await visit(page, '/recipes/index/submit/', 'submission form');
 
