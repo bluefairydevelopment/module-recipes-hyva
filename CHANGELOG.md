@@ -73,6 +73,12 @@ nine that exist.
   submit showed no message and no red border. Every key now starts as an empty string. Found in the
   browser check below.
 
+- **The moderator sees the steps of a recipe submitted from a Hyvä store.** The submission form
+  sent each step's text as `instruction`; the admin's submission screen reads `description`, as the
+  core's Luma form sends it, so the moderator saw "No steps were submitted." The form now sends
+  `description`. The core's 1.4.0 submission screen also reads the old key, so submissions already
+  waiting show their steps.
+
 ### Fixed — accessibility
 
 - **WCAG 2.2 3.2.2 On Input (Level A).** Changing a filter navigated the whole page after 250 ms
@@ -111,6 +117,12 @@ nine that exist.
   reason, so the now-empty `docs/` entry remains.
 
 ### Tests
+
+- **The release gate recognises a tag pushed from a branch ref.** `git push origin HEAD:refs/tags/1.5.0`
+  hands the hook HEAD as the local ref and the tag as the remote one; the hook classified by the local
+  ref, took it for a branch push and required no verdict. It now classifies by the remote ref
+  too. It also refuses a verdict file that names more than one tree or records any red run. Three
+  new controls (14 in all) in `scripts/tests/test-pre-push-verdict.sh`.
 
 - **The suite was RED and a red suite is a blind oracle.** `TemplateResolverTest`'s
   `templatePairsOnDisk()` still assumed the pre-split monorepo: it walked up four levels looking
