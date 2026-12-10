@@ -49,3 +49,10 @@ phpcs.xml.dist export-ignore
 # Our ignore rules, which exist only to keep a local PHPUnit cache file out of
 # the repository. A merchant receives neither.
 /.gitignore export-ignore
+
+# THE RELEASE GATE AND ITS SHELL TEST (M2MAP-986, M2MAP-993). Tooling for whoever pushes a tag,
+# never part of the package: this repository IS the package root, so without these rules both
+# would reach every merchant's vendor/ directory. Anchored for the reason given above, and
+# measured on the archive by Test/Unit/Package/TheArchiveAMerchantReceivesTest.
+/.githooks/ export-ignore
+/scripts/ export-ignore

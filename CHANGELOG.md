@@ -1,6 +1,6 @@
 # Changelog — BlueFairy_RecipesHyva
 
-## 1.5.0 — 2026-11-29
+## 1.5.0 — 2026-12-10
 
 ### Fixed — the templates now work on a storefront with Content Security Policy enforced
 
@@ -62,6 +62,11 @@ nine that exist.
   dropdown read "All" and there was no Clear — the page contradicted itself. Now the chosen
   option carries `selected`, the search box carries the keyword, Clear is an `<a href>`, and
   there is a real submit button, all from the server.
+- **The submission form no longer asks for an ingredient type or an affiliate URL.** Each ingredient
+  row had a "Type" and an "Affiliate URL" box, and approving a submission has never kept either: the
+  recipe it creates gets the amount and the name of each ingredient and nothing else. A shopper on a
+  Hyvä store filled in two fields for nothing. The Luma form dropped the same two boxes in
+  `bluefairy/module-recipes` 1.4.0; this is the Hyvä form catching up.
 
 ### Fixed — accessibility
 
@@ -99,8 +104,6 @@ nine that exist.
   matches `<Package>/docs/…` at any depth, and that over-match once silently dropped 15 files
   from Mega Menu including two guide PDFs. It is on the FILE and not the directory, for the same
   reason, so the now-empty `docs/` entry remains.
-
-### Tests
 
 ### Tests
 
@@ -155,6 +158,24 @@ nine that exist.
   the core is in the Magento root's `vendor/`. `require-dev` would break `composer install` in this
   public repository, because the core is not on public Packagist. A missing core **fails** rather
   than skipping.
+- **`TailwindScansThisPackagesTemplatesTest`: the check on the Tailwind `@source` line can now fail.**
+  Hyvä's Tailwind build styles these templates only because `view/frontend/tailwind/module.css`
+  declares an `@source` glob over them. The existing check looked for the text `@source` anywhere in
+  the file, and the file's own comment mentions `@source inline(...)`, so with the directive commented
+  out it still passed. The new test strips comments first, requires the glob to reach every shipped
+  template at any depth with a floor of 14, and carries controls: the glob does not reach a layout
+  XML, a commented-out `@source` does not count, the comment stripper does not eat a globstar path,
+  and the globstar model matches what Tailwind matches. With the `@source` line commented out it
+  fails while the older check still passes.
+- **A tag of this package can no longer be pushed over a red suite.** The repository had no release
+  gate at all. A tracked `.githooks/pre-push` now refuses a tag push unless it carries a recorded
+  verdict for exactly the tree being tagged, GREEN on both editions (Magento Open Source 2.4.9 and
+  2.4.8, Adobe Commerce 2.4.9 and 2.4.8), and every refusal says why and what to do. Nothing heavy
+  runs on the machine that pushes. `TheReleaseGateIsArmedTest` checks that the hook is tracked, that
+  the clone is wired to it, and that it runs no local suite; it also runs
+  `scripts/tests/test-pre-push-verdict.sh`, which shows the hook accepting one correct verdict and
+  refusing ten bad ones. Neither file ships: both are export-ignored, and the archive test now checks
+  that.
 
 ## 1.4.0 — 2026-11-27
 
