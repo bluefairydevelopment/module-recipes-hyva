@@ -180,7 +180,7 @@ nine that exist.
   the clone is wired to it, and that it runs no local suite; it also runs
   `scripts/tests/test-pre-push-verdict.sh`, which shows the hook accepting one correct verdict and
   refusing ten bad ones. Neither file ships: both are export-ignored, and the archive test now checks
-  that.
+  that. The archive a merchant receives is unchanged: 46 entries, the same files as before.
 - **The CSP sweep now refuses a directive path that steps into an object the component starts empty**
   (`errors: {}` read as `errors.nickname`), with a planted specimen and the fixed form as controls.
 - **A browser check on a strict-CSP Hyvä store** (`Test/Playwright`): the recipe list, a recipe, the

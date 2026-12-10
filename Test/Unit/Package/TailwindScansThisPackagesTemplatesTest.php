@@ -105,7 +105,7 @@ class TailwindScansThisPackagesTemplatesTest extends TestCase
                         $i += 2;
                     } else {
                         $out .= '.*';
-                        $i += 1;
+                        $i++;
                     }
                 } else {
                     $out .= '[^/]*';
