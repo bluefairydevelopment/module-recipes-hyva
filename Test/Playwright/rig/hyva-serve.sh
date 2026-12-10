@@ -9,7 +9,7 @@
 #                                          copy /var/www/m<v> to $PW_ROOT/hyva<v>, remove every bluefairy/* package,
 #                                          install bluefairy/module-recipes from <base-tree>/Recipes and this package
 #                                          from <hyva-tree>, with the base module's demo content, setup:install into
-#                                          the sandbox database pwh<v>, guest submissions on, reindex, build both
+#                                          the sandbox database pwh<v>, guest submissions and reviews on, reindex, build both
 #                                          Hyvä themes' Tailwind CSS, then `mode strict`
 #   hyva-serve.sh mode <v> strict|plain    strict: store view "default" on Hyva/default-csp with the three strict
 #                                          CSP rows (report_only 0, scripts/inline 0, scripts/eval 0); plain:
@@ -209,6 +209,7 @@ setup)
     $P -d memory_limit=-1 bin/magento deploy:mode:set developer --skip-compilation
     $P bin/magento config:set web/seo/use_rewrites 1
     $P bin/magento config:set blue_recipes/recipe_submissions/allow_guest_submissions 1
+    $P bin/magento config:set blue_recipes/recipe_reviews/allow_guest_reviews 1
     $P bin/magento module:status BlueFairy_Recipes BlueFairy_RecipesHyva BlueFairy_CspPageCache
     n=$(sudo mariadb -N "$DB" <<< "SELECT COUNT(*) FROM blue_recipe WHERE is_enabled = 1")
     [ "$n" -gt 0 ] || { echo "no enabled demo recipe was installed: the pages under test would be empty" >&2; exit 1; }

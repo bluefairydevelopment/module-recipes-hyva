@@ -57,7 +57,9 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             submitUrl: <?= /* @noEscape */ json_encode($submitUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
             loading: false,
             submitted: false,
-            errors: {},
+            // Every key the markup reads is declared. The CSP build warns on, and will not
+            // render, a path that steps into undefined, so starting it as an empty object broke the messages.
+            errors: { nickname: '', rating: '', reviewText: '' },
             messages: {
                 nickname:   '<?= $escaper->escapeJs(__('Nickname is required.')) ?>',
                 rating:     '<?= $escaper->escapeJs(__('Please select a rating.')) ?>',
@@ -85,7 +87,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 return this.errors.reviewText ? 'border-red-400 focus:border-red-400 focus:ring-red-400' : '';
             },
             validate(data) {
-                this.errors = {};
+                this.errors = { nickname: '', rating: '', reviewText: '' };
                 if (!String(data.get('nickname') || '').trim()) {
                     this.errors.nickname = this.messages.nickname;
                 }
@@ -96,7 +98,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     this.errors.reviewText = this.messages.reviewText;
                 }
 
-                return Object.keys(this.errors).length === 0;
+                return !this.errors.nickname && !this.errors.rating && !this.errors.reviewText;
             },
             notify(message, type) {
                 window.dispatchEvent(new CustomEvent('notification', {

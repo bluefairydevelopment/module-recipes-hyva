@@ -67,6 +67,11 @@ nine that exist.
   recipe it creates gets the amount and the name of each ingredient and nothing else. A shopper on a
   Hyvä store filled in two fields for nothing. The Luma form dropped the same two boxes in
   `bluefairy/module-recipes` 1.4.0; this is the Hyvä form catching up.
+- **The review form's error messages show on a strict-CSP store.** The component started its error
+  list empty, and the messages read `errors.nickname`, `errors.rating` and `errors.reviewText`. Alpine's
+  CSP build stops at the first undefined step of a path, so it warned on every render and a blank
+  submit showed no message and no red border. Every key now starts as an empty string. Found in the
+  browser check below.
 
 ### Fixed — accessibility
 
@@ -176,6 +181,11 @@ nine that exist.
   `scripts/tests/test-pre-push-verdict.sh`, which shows the hook accepting one correct verdict and
   refusing ten bad ones. Neither file ships: both are export-ignored, and the archive test now checks
   that.
+- **The CSP sweep now refuses a directive path that steps into an object the component starts empty**
+  (`errors: {}` read as `errors.nickname`), with a planted specimen and the fixed form as controls.
+- **A browser check on a strict-CSP Hyvä store** (`Test/Playwright`): the recipe list, a recipe, the
+  writer list, a writer profile, the review form and the submission form, with no console errors,
+  page errors, Alpine warnings or CSP violations allowed, in strict and plain modes.
 
 ## 1.4.0 — 2026-11-27
 
