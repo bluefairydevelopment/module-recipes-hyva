@@ -245,9 +245,9 @@ class TheReleaseGateIsArmedTest extends TestCase
         [$status, $out] = self::shell('bash scripts/tests/test-pre-push-verdict.sh 2>&1');
         self::assertSame(0, $status, "the hook's verdict controls failed:\n" . $out);
         self::assertMatchesRegularExpression(
-            '/^\s+11 passed, 0 failed, 11 cases$/m',
+            '/^\s+14 passed, 0 failed, 14 cases$/m',
             $out,
-            "the hook's verdict controls did not run all 11 cases:\n" . $out
+            "the hook's verdict controls did not run all 14 cases:\n" . $out
         );
     }
 }

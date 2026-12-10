@@ -18,7 +18,9 @@
 #      tree being tagged on BOTH edition pairs (Open Source 2.4.9 + 2.4.8 and Adobe Commerce
 #      2.4.9 + 2.4.8) and records RIG_VERDICT: a file naming the gated TREE and both verdict
 #      lines. A tag push without one, with an unreadable one, with one for another tree, with
-#      only one pair GREEN, or carrying more than one tag, is REFUSED, and the refusal says why.
+#      only one pair GREEN, naming more than one tree, recording any RED run, or carrying more
+#      than one tag, is REFUSED, and the refusal says why. A tag is recognised by the remote ref
+#      too, so `git push origin HEAD:refs/tags/<v>` is a tag push.
 #
 # INSTALL: this file is tracked. One line per clone, once:
 #
@@ -56,14 +58,25 @@ tag_shas=""
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ "$local_sha" = "$z40" ] && continue
 
-    case "$local_ref" in
-        refs/tags/*)
-            # EVERY tag, not the last one read: `git push --tags` can carry several.
-            tag_pushed="${tag_pushed} ${local_ref#refs/tags/}"
-            tag_shas="${tag_shas} ${local_sha}"
-            continue
+    # A TAG IS WHAT LANDS ON THE REMOTE AS ONE. Classified by the REMOTE ref first: in
+    # `git push origin HEAD:refs/tags/1.5.0` the local ref is HEAD, so a hook that looked only at
+    # the local ref took a tag for a branch push and never asked for a verdict. Either side naming
+    # a tag makes it a tag.
+    tag_name=""
+    case "$remote_ref" in
+        refs/tags/*) tag_name="${remote_ref#refs/tags/}" ;;
+        *)
+            case "$local_ref" in
+                refs/tags/*) tag_name="${local_ref#refs/tags/}" ;;
+            esac
             ;;
     esac
+    if [ -n "$tag_name" ]; then
+        # EVERY tag, not the last one read: `git push --tags` can carry several.
+        tag_pushed="${tag_pushed} ${tag_name}"
+        tag_shas="${tag_shas} ${local_sha}"
+        continue
+    fi
 
     has_commits=true
 
@@ -118,15 +131,24 @@ if [ -n "$tag_pushed" ]; then
     else
         want_tree=$(git rev-parse "${1}^{tree}" 2>/dev/null || echo "")
         got_tree=$(awk '$1 == "tree" { print $2; exit }' "$RIG_VERDICT")
+        # A verdict vouches for ONE tree, and a RED line anywhere in it is a red verdict. Reading
+        # only the first tree line, or counting only GREEN lines, let a file that also named
+        # another tree, or also recorded a RED run, pass.
+        trees=$(grep -c '^tree ' "$RIG_VERDICT" || true)
+        reds=$(grep -c 'VERDICT RED' "$RIG_VERDICT" || true)
         pairs=$(grep -c '^verdict VERDICT GREEN (installs ' "$RIG_VERDICT" || true)
         has_os=$(grep -c '^verdict VERDICT GREEN (installs 249 248)$' "$RIG_VERDICT" || true)
         has_ee=$(grep -c '^verdict VERDICT GREEN (installs 249c 248c)$' "$RIG_VERDICT" || true)
         if [ -z "$want_tree" ]; then
             refusal="cannot resolve the tree of${tag_pushed}."
+        elif [ "$trees" != 1 ]; then
+            refusal="the verdict names ${trees} trees; a verdict vouches for exactly one."
         elif [ "$got_tree" != "$want_tree" ]; then
             refusal="the verdict is for tree ${got_tree:-<none>}, but${tag_pushed} is tree ${want_tree}; it does not vouch for what is being pushed."
         elif [ "$has_os" != 1 ] || [ "$has_ee" != 1 ]; then
             refusal="the verdict carries ${pairs} GREEN pair(s); a release needs both '249 248' and '249c 248c'."
+        elif [ "$reds" != 0 ]; then
+            refusal="the verdict records ${reds} VERDICT RED line(s); a red run anywhere in it refuses the release."
         fi
     fi
 

@@ -54,7 +54,7 @@ check() {
 tag_line() { echo "refs/tags/v$2 $1 refs/tags/v$2 0000000000000000000000000000000000000000"; }
 ONE_TAG="$(tag_line "$TAG_SHA" 9.9.9)"
 
-mkverdict() {  # mkverdict <file> <tree> <both|os|ee|none|red>
+mkverdict() {  # mkverdict <file> <tree> <both|os|ee|none|red|twotrees|bothred>
     { echo "rig-verdict 1"
       echo "tree $2"
       echo "repo module-recipes-hyva"
@@ -67,6 +67,12 @@ mkverdict() {  # mkverdict <file> <tree> <both|os|ee|none|red>
         red)  echo "verdict VERDICT RED (installs 249 248)"; echo "run 20261210-000000-1"
               echo "verdict VERDICT GREEN (installs 249c 248c)"; echo "run 20261210-000000-2" ;;
         none) : ;;
+        twotrees) echo "verdict VERDICT GREEN (installs 249 248)"; echo "run 20261210-000000-1"
+              echo "verdict VERDICT GREEN (installs 249c 248c)"; echo "run 20261210-000000-2"
+              echo "tree $OTHER_TREE" ;;
+        bothred) echo "verdict VERDICT GREEN (installs 249 248)"; echo "run 20261210-000000-1"
+              echo "verdict VERDICT GREEN (installs 249c 248c)"; echo "run 20261210-000000-2"
+              echo "verdict VERDICT RED (installs 283 only - not a verdict)"; echo "run 20261210-000000-3" ;;
       esac
     } > "$1"
 }
@@ -121,6 +127,20 @@ check "A10 a tag that is not a version" \
 # verdict into a pass.
 check "A11 GATE_LOCAL=1 and MAGENTO_ROOT set, still no verdict: refused" \
     1 "RIG_VERDICT is not set" "$ONE_TAG" GATE_LOCAL=1 MAGENTO_ROOT=/nonexistent
+
+# A tag pushed from a non-tag local ref: `git push origin HEAD:refs/tags/v9.9.9`. Git hands the hook
+# the LOCAL ref as HEAD and the REMOTE ref as the tag, so a hook classifying by the local ref alone
+# treats it as a branch push and never asks for a verdict.
+check "A12 a tag pushed as HEAD:refs/tags/v9.9.9, no verdict: refused for the missing verdict" \
+    1 "RIG_VERDICT is not set" "HEAD $TAG_SHA refs/tags/v9.9.9 0000000000000000000000000000000000000000"
+
+mkverdict "$WORK/twotrees" "$TAG_TREE" twotrees
+check "A13 a verdict for THIS tree that also names another tree" \
+    1 "the verdict names 2 trees" "$ONE_TAG" RIG_VERDICT="$WORK/twotrees"
+
+mkverdict "$WORK/bothred" "$TAG_TREE" bothred
+check "A14 both pairs GREEN but a VERDICT RED line as well" \
+    1 "records 1 VERDICT RED line(s)" "$ONE_TAG" RIG_VERDICT="$WORK/bothred"
 
 echo
 echo "  $pass passed, $fail failed, $((pass+fail)) cases"
