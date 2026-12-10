@@ -60,7 +60,7 @@ class TheReleaseGateIsArmedTest extends TestCase
      * @param string $command
      * @return array{int, string}
      */
-    private static function run(string $command): array
+    private static function shell(string $command): array
     {
         $descriptors = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         // phpcs:ignore Magento2.Security.InsecureFunction -- test only: its subject is the git repository and a shell hook; no request input reaches the command
@@ -124,7 +124,7 @@ class TheReleaseGateIsArmedTest extends TestCase
 
     public function testTheHookIsTrackedAndExecutable(): void
     {
-        [$status, $out] = self::run('git ls-files -- ' . escapeshellarg(self::HOOK));
+        [$status, $out] = self::shell('git ls-files -- ' . escapeshellarg(self::HOOK));
         self::assertSame(0, $status, 'git ls-files failed: ' . $out);
         self::assertSame(
             self::HOOK,
@@ -225,8 +225,8 @@ class TheReleaseGateIsArmedTest extends TestCase
 
     public function testThisCloneIsWiredToATrackedHook(): void
     {
-        [, $hooksPath] = self::run('git config core.hooksPath');
-        [$status, $tracked] = self::run('git ls-files -- ' . escapeshellarg(self::HOOK));
+        [, $hooksPath] = self::shell('git config core.hooksPath');
+        [$status, $tracked] = self::shell('git ls-files -- ' . escapeshellarg(self::HOOK));
         self::assertSame(0, $status, 'git ls-files failed: ' . $tracked);
 
         $problem = self::wiringProblem(
@@ -242,7 +242,7 @@ class TheReleaseGateIsArmedTest extends TestCase
      */
     public function testTheHookAcceptsOnlyACorrectVerdictWhenRun(): void
     {
-        [$status, $out] = self::run('bash scripts/tests/test-pre-push-verdict.sh 2>&1');
+        [$status, $out] = self::shell('bash scripts/tests/test-pre-push-verdict.sh 2>&1');
         self::assertSame(0, $status, "the hook's verdict controls failed:\n" . $out);
         self::assertMatchesRegularExpression(
             '/^\s+11 passed, 0 failed, 11 cases$/m',
