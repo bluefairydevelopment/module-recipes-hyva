@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+#
+# hyva-serve.sh - a THROWAWAY Hyvä storefront with bluefairy/module-recipes and this package placed from their trees,
+# for the strict-CSP and plain-Hyvä browser checks (../specs/10-hyva-csp.spec.js). Adapted from module-free-gift's
+# Test/Playwright/rig/hyva-serve.sh (itself from module-mega-menu's). Run ON the test rig; README.md beside this
+# script has the procedure.
+#
+#   hyva-serve.sh setup <v> <base-tree> <hyva-tree>
+#                                          copy /var/www/m<v> to $PW_ROOT/hyva<v>, remove every bluefairy/* package,
+#                                          install bluefairy/module-recipes from <base-tree>/Recipes and this package
+#                                          from <hyva-tree>, with the base module's demo content, setup:install into
+#                                          the sandbox database pwh<v>, guest submissions on, reindex, build both
+#                                          Hyvä themes' Tailwind CSS, then `mode strict`
+#   hyva-serve.sh mode <v> strict|plain    strict: store view "default" on Hyva/default-csp with the three strict
+#                                          CSP rows (report_only 0, scripts/inline 0, scripts/eval 0); plain:
+#                                          Hyva/default and no CSP rows
+#   hyva-serve.sh start|stop <v>           php -S on 127.0.0.1:5<v> (loopback only)
+#   hyva-serve.sh test <v> <hyva-tree> strict|plain [playwright args]
+#                                          npm ci and run ../specs against the store in that mode, under the box lock
+#   hyva-serve.sh drop <v>                 stop, drop the database pwh<v>, its user and its OpenSearch indices,
+#                                          remove the copy
+#
+# <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
+# taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
+# $PW_ROOT defaults to ~/it-recipes-pw. RECIPES_VERSION and RECIPES_HYVA_VERSION are the versions the path
+# repositories give the two packages (defaults 1.4.0 and 1.5.0).
+set -u
+cmd=${1:-}; v=${2:-}
+usage() {
+    echo "usage: hyva-serve.sh setup <249|248> <base-tree> <hyva-tree> | mode <249|248> strict|plain" >&2
+    echo "       hyva-serve.sh test <249|248> <hyva-tree> strict|plain | start|stop|drop <249|248>" >&2
+    exit 2
+}
+case "$v" in 249|248) ;; *) usage ;; esac
+ROOT=${PW_ROOT:-$HOME/it-recipes-pw}
+C=$ROOT/hyva$v
+DB=pwh$v
+CONF=$HOME/.config/bluefairy
+P=php$(cat "$CONF/php-m$v")
+VER=${RECIPES_VERSION:-1.4.0}
+HVER=${RECIPES_HYVA_VERSION:-1.5.0}
+PORT=5$v
+HERE=$(cd "$(dirname "$0")" && pwd)
+STRICT_PATHS="csp/mode/storefront/report_only csp/policies/storefront/scripts/inline csp/policies/storefront/scripts/eval"
+export COMPOSER_MEMORY_LIMIT=-1
+
+# shellcheck source=pw-lib.sh
+. "$HERE/pw-lib.sh"
+
+# setup:install WITHOUT a password on any command line: this PHP (written at run time, the same installer as
+# module-recipes' admin-serve.sh) reads the sandbox database password from its 0600 file, makes the admin password,
+# keeps it in the 0600 file PW_ADMIN_PASS_FILE names, and runs Magento's CLI in-process.
+write_installer() {
+    cat > "$ROOT/setup-install.php" <<'PHP'
+<?php
+declare(strict_types=1);
+[, $root, $passFile] = $argv;
+$options = array_slice($argv, 3);
+foreach ($options as $option) {
+    if (preg_match('/^--(db|admin)-password/', $option) === 1) {
+        fwrite(STDERR, "REFUSED: pass no password option\n");
+        exit(2);
+    }
+}
+if (!is_file($passFile) || (fileperms($passFile) & 0077) !== 0) {
+    fwrite(STDERR, "REFUSED: $passFile is missing or readable by others\n");
+    exit(2);
+}
+$dbPassword = trim((string) file_get_contents($passFile));
+if (preg_match('/^[0-9a-f]{32}\z/', $dbPassword) !== 1) {
+    fwrite(STDERR, "REFUSED: $passFile is not a 32-hex-digit password\n");
+    exit(2);
+}
+$adminPassword = 'Pw' . bin2hex(random_bytes(12)) . '7';
+$adminPassFile = (string) getenv('PW_ADMIN_PASS_FILE');
+if ($adminPassFile === '') {
+    fwrite(STDERR, "REFUSED: PW_ADMIN_PASS_FILE is not set\n");
+    exit(2);
+}
+$old = umask(077);
+$written = file_put_contents($adminPassFile . '.new', $adminPassword) === strlen($adminPassword)
+    && rename($adminPassFile . '.new', $adminPassFile);
+umask($old);
+if (!$written || (fileperms($adminPassFile) & 0077) !== 0) {
+    fwrite(STDERR, "REFUSED: could not write $adminPassFile as a 0600 file\n");
+    exit(2);
+}
+$_SERVER['argv'] = $argv = array_merge(
+    ['bin/magento', 'setup:install'],
+    $options,
+    ['--db-password=' . $dbPassword, '--admin-password=' . $adminPassword]
+);
+$_SERVER['argc'] = $argc = count($argv);
+unset($dbPassword, $adminPassword);
+chdir($root);
+require $root . '/app/bootstrap.php';
+try {
+    set_error_handler([new \Magento\Framework\App\ErrorHandler(), 'handler']);
+    $application = new \Magento\Framework\Console\Cli('Magento CLI');
+    $application->run();
+} catch (\Throwable $e) {
+    fwrite(STDERR, get_class($e) . ': ' . $e->getMessage() . "\n");
+    exit(\Magento\Framework\Console\Cli::RETURN_FAILURE);
+}
+PHP
+}
+
+place() {  # place <base-tree> <hyva-tree>: both packages exactly as they are in the trees (uncommitted edits too)
+    rsync -a --delete --exclude .git --exclude node_modules "$1/Recipes/" vendor/bluefairy/module-recipes/ || return 1
+    diff -rq -x .git -x node_modules "$1/Recipes" vendor/bluefairy/module-recipes || return 1
+    rsync -a --delete --exclude .git --exclude node_modules "$2/" vendor/bluefairy/module-recipes-hyva/ || return 1
+    diff -rq -x .git -x node_modules "$2" vendor/bluefairy/module-recipes-hyva || return 1
+    $P -d memory_limit=-1 /usr/local/bin/composer dump-autoload --no-interaction
+}
+
+flush() {
+    rm -rf generated/code/* generated/metadata/* pub/static/frontend var/view_preprocessed var/cache var/page_cache
+    $P bin/magento cache:flush > /dev/null
+}
+
+tailwind() {  # both themes, so `mode` can switch without a rebuild
+    local t
+    $P bin/magento hyva:config:generate || return 1
+    for t in magento2-default-theme-csp magento2-default-theme; do
+        ( cd "vendor/hyva-themes/$t/web/tailwind" && npm ci --no-audit --no-fund && npm run build ) || return 1
+    done
+}
+
+csp_page_cache() {
+    # The served installs carry bluefairy/module-csp-page-cache, which keeps the CSP script hashes with pages in
+    # Magento's built-in page cache; without it every inline script on a cached page is refused under strict CSP,
+    # Hyvä's own included. Removing bluefairy/* takes it out, so it comes back from the served install's vendor/
+    # (read only), and the throwaway's strict mode matches the served strict store.
+    local src=$ROOT/csp-page-cache-m$v
+    [ -f "/var/www/m$v/vendor/bluefairy/module-csp-page-cache/composer.json" ] || return 1
+    rsync -a --delete "/var/www/m$v/vendor/bluefairy/module-csp-page-cache/" "$src/" || return 1
+    $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-csp-page-cache \
+        "{\"type\":\"path\",\"url\":\"$src\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-csp-page-cache\":\"1.0.0\"}}}" || return 1
+    $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction "bluefairy/module-csp-page-cache:1.0.0" || return 1
+}
+
+theme_id() {
+    sudo mariadb -N -e "SELECT theme_id FROM $DB.theme WHERE theme_path='$1' AND area='frontend'"
+}
+
+set_mode() {
+    local mode=$1 theme p sid
+    case "$mode" in
+    strict)
+        theme=$(theme_id Hyva/default-csp); [ -n "$theme" ] || return 1
+        $P bin/magento config:set --scope=stores --scope-code=default design/theme/theme_id "$theme" || return 1
+        # Store-scope rows in the sandbox database (config:set refuses these paths: no system.xml field).
+        sid=$(sudo mariadb -N -e "SELECT store_id FROM $DB.store WHERE code='default'"); [ -n "$sid" ] || return 1
+        for p in $STRICT_PATHS; do
+            sudo mariadb "$DB" <<< "INSERT INTO core_config_data (scope, scope_id, path, value) VALUES ('stores', $sid, '$p', '0') ON DUPLICATE KEY UPDATE value = '0';" || return 1
+        done
+        ;;
+    plain)
+        theme=$(theme_id Hyva/default); [ -n "$theme" ] || return 1
+        $P bin/magento config:set --scope=stores --scope-code=default design/theme/theme_id "$theme" || return 1
+        # The sandbox database only (never a served one): no CSP rows at any scope.
+        sudo mariadb "$DB" <<< "DELETE FROM core_config_data WHERE path LIKE 'csp/%';" || return 1
+        ;;
+    *) usage ;;
+    esac
+    flush
+    echo "mode $mode: theme $theme; csp rows:"
+    sudo mariadb -N "$DB" <<< "SELECT scope, scope_id, path, value FROM core_config_data WHERE path LIKE 'csp/%' ORDER BY path;"
+}
+
+case "$cmd" in
+setup)
+    BASE=${3:-}; HYVA=${4:-}
+    [ -f "$BASE/Recipes/registration.php" ] || { echo "$BASE is not a module-recipes tree" >&2; usage; }
+    grep -q "BlueFairy_RecipesHyva" "$HYVA/registration.php" 2>/dev/null || { echo "$HYVA is not a module-recipes-hyva tree" >&2; usage; }
+    PW_INSTALL=m$v pw_lock "recipes hyva-serve setup | m$v" 3600 || exit $?
+    set -e
+    pkill -f -- "-S 127.0.0.1:$PORT" || true
+    mkdir -p "$C"
+    rsync -a --delete "${PW_RSYNC_EXCLUDES[@]}" "/var/www/m$v/" "$C/"
+    mkdir -p "$C/generated" "$C/var/log" "$C/pub/static" "$C/pub/media"
+    rm -f "${C:?}/app/etc/env.php" "${C:?}/app/etc/config.php" "${C:?}/auth.json"
+    # The module's demo content (its README, "Optional: sample content"), asked for the way a merchant asks: the
+    # flag is in env.php before the patches run. setup:install merges into an existing env.php.
+    printf '%s\n' '<?php' "return ['bluefairy_recipes' => ['install_demo_content' => 1]];" > "$C/app/etc/env.php"
+    cd "$C"
+    pk=$(python3 -c 'import json;print(" ".join(k for k in json.load(open("composer.json")).get("require",{}) if k.startswith("bluefairy/")))')
+    echo "removing: $pk"
+    [ -z "$pk" ] || $P -d memory_limit=-1 /usr/local/bin/composer remove --no-interaction $pk
+    $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-recipes \
+        "{\"type\":\"path\",\"url\":\"$BASE/Recipes\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes\":\"$VER\"}}}"
+    $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-recipes-hyva \
+        "{\"type\":\"path\",\"url\":\"$HYVA\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes-hyva\":\"$HVER\"}}}"
+    $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction \
+        "bluefairy/module-recipes:$VER" "bluefairy/module-recipes-hyva:$HVER" "hyva-themes/magento2-default-theme:^1.5"
+    place "$BASE" "$HYVA"
+    csp_page_cache
+    pw_db_user "$DB"
+    sudo mariadb <<< "DROP DATABASE IF EXISTS $DB; CREATE DATABASE $DB;"
+    write_installer
+    PW_ADMIN_PASS_FILE="$CONF/$DB-admin.pass" $P -d memory_limit=-1 "$ROOT/setup-install.php" "$C" "$CONF/db-$DB.pass" \
+        --no-interaction --db-host=localhost --db-name="$DB" --db-user="$DB" \
+        --base-url="http://127.0.0.1:$PORT/" --backend-frontname=admin \
+        --admin-user=rchyva --admin-email=rchyva@example.invalid \
+        --admin-firstname=Recipes --admin-lastname=Hyva \
+        --search-engine=opensearch --opensearch-host=127.0.0.1 --opensearch-port=9200 \
+        --opensearch-index-prefix="$DB" --cleanup-database
+    grep -q "'dbname' => '$DB'" app/etc/env.php
+    $P -d memory_limit=-1 bin/magento deploy:mode:set developer --skip-compilation
+    $P bin/magento config:set web/seo/use_rewrites 1
+    $P bin/magento config:set blue_recipes/recipe_submissions/allow_guest_submissions 1
+    $P bin/magento module:status BlueFairy_Recipes BlueFairy_RecipesHyva BlueFairy_CspPageCache
+    n=$(sudo mariadb -N "$DB" <<< "SELECT COUNT(*) FROM blue_recipe WHERE is_enabled = 1")
+    [ "$n" -gt 0 ] || { echo "no enabled demo recipe was installed: the pages under test would be empty" >&2; exit 1; }
+    echo "demo content: $n enabled recipes"
+    $P -d memory_limit=-1 bin/magento indexer:reindex > /dev/null
+    $P bin/magento cache:enable > /dev/null
+    tailwind
+    set_mode strict
+    echo "setup ok: $C, database $DB"
+    ;;
+mode)
+    cd "$C" || exit 1
+    set_mode "${3:-}" || exit 1
+    ;;
+start)
+    cd "$C" || exit 1
+    if ss -ltn "sport = :$PORT" | grep -q LISTEN; then echo "127.0.0.1:$PORT is already in use" >&2; exit 1; fi
+    rm -rf pub/static/frontend var/view_preprocessed var/page_cache
+    $P bin/magento cache:flush > /dev/null
+    PHP_CLI_SERVER_WORKERS=4 setsid -f $P -d memory_limit=-1 -S "127.0.0.1:$PORT" -t pub phpserver/router.php \
+        > "$C/var/log/php-server.log" 2>&1 < /dev/null
+    sleep 2
+    curl -s -o /dev/null -w "recipes %{http_code}\n" --max-time 300 "http://127.0.0.1:$PORT/recipes"
+    ;;
+stop)
+    pkill -f -- "-S 127.0.0.1:$PORT"; echo stopped
+    ;;
+test)
+    HYVA=${3:-}; MODE=${4:-}
+    [ -f "$HYVA/Test/Playwright/playwright.config.js" ] || usage
+    case "$MODE" in strict|plain) ;; *) usage ;; esac
+    shift 4
+    PW_INSTALL=m$v pw_lock "recipes hyva playwright $MODE | m$v" 1800 || exit $?
+    cd "$HYVA/Test/Playwright" || exit 1
+    npm ci --no-audit --no-fund > /dev/null || exit 1
+    BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE" npx playwright test "$@"
+    ;;
+drop)
+    pkill -f -- "-S 127.0.0.1:$PORT"
+    PW_INSTALL=m$v pw_lock "recipes hyva-serve drop | m$v" 600 || exit $?
+    sudo mariadb <<< "DROP DATABASE IF EXISTS $DB; DROP USER IF EXISTS '$DB'@'localhost';"
+    curl -s -X DELETE "http://127.0.0.1:9200/${DB}*" > /dev/null
+    rm -rf "${C:?}"
+    rm -f "${CONF:?}/db-${DB:?}.pass" "${CONF:?}/${DB:?}-admin.pass"
+    echo "dropped $C and $DB"
+    ;;
+*)
+    usage
+    ;;
+esac

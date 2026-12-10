@@ -1,0 +1,60 @@
+# Hyvä browser check on a throwaway rig store
+
+`specs/10-hyva-csp.spec.js` opens every storefront page this package renders - the recipe list, a recipe, the
+writer list, a writer profile and the recipe submission form - on a Hyvä store, and requires 0 console errors, 0
+page errors, 0 Alpine warnings and 0 Content Security Policy violations. A page where Alpine never ran is also free
+of errors, so it also requires the components to work: the review form's own validation answers a blank submit,
+and the submission form adds and removes ingredient and step rows.
+
+It runs twice against the same store: once in `strict` mode (`Hyva/default-csp`, with an enforced policy whose
+`script-src` allows neither `'unsafe-inline'` nor `'unsafe-eval'`, so Hyvä loads Alpine's CSP build) and once in
+`plain` mode (`Hyva/default`, no policy). Each run checks the response headers match its mode.
+
+Everything runs ON the test rig (never on a developer machine, never against a served, shared or live store).
+`rig/hyva-serve.sh` copies `/var/www/m<v>` into `~/it-recipes-pw/hyva<v>`, replaces every `bluefairy/*` package with
+`bluefairy/module-recipes` and this package from the trees you name (plus the served install's
+`bluefairy/module-csp-page-cache`, as the served strict store has it), installs it with the base module's demo
+content into its own database `pwh<v>`, and builds both Hyvä themes' Tailwind CSS. The served install and its
+database are only read. The box's queue lock is taken through the rig's own `rig-lib.sh`; no password is on a command
+line.
+
+| `<v>` | Copy of | Port (box loopback) |
+| :--- | :--- | :--- |
+| `249` | `/var/www/m249`, Open Source 2.4.9 | `5249` |
+| `248` | `/var/www/m248`, Open Source 2.4.8-p5 | `5248` |
+
+`$RIG_HOME` is your checkout of the test-rig tooling.
+
+## 1. Upload both trees and the rig's lock library
+
+From the root of each repository:
+
+```
+git ls-files -z | tar --no-xattrs --null -T - -czf - | $RIG_HOME/bin/rig ssh 'rm -rf ~/it-recipes-pw/src/hyva && mkdir -p ~/it-recipes-pw/src/hyva && tar -xzf - -C ~/it-recipes-pw/src/hyva'
+```
+
+and the same from `bluefairy/module-recipes` into `~/it-recipes-pw/src/tree`. Then:
+
+```
+$RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/rig-lib.sh' < $RIG_HOME/infra/aws/rig-lib.sh
+```
+
+## 2. Build, start and check
+
+```
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh setup 249 $S/tree $S/hyva'
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh start 249'
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh test 249 $S/hyva strict'
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh mode 249 plain'
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh test 249 $S/hyva plain'
+```
+
+`setup` leaves the store in `strict` mode. To see the check fail first, upload a tree of a release from before the
+strict-CSP fix (1.4.0) as `~/it-recipes-pw/src/hyva-old`, `setup` with it and `RECIPES_HYVA_VERSION=<its version>`,
+and run the strict check: it must fail on CSP violations or Alpine warnings.
+
+## 3. Stop and remove
+
+```
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh drop 249'
+```

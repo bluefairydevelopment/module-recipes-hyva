@@ -1,0 +1,11 @@
+{
+    "name": "@blue-fairy/recipes-hyva-browser-checks",
+    "private": true,
+    "description": "Browser checks for BlueFairy_RecipesHyva on a strict-CSP and a plain Hyvä store, run on a throwaway rig store (rig/README.md).",
+    "scripts": {
+        "test": "playwright test"
+    },
+    "devDependencies": {
+        "@playwright/test": "1.47.2"
+    }
+}
