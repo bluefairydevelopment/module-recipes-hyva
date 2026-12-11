@@ -130,17 +130,38 @@ tailwind() {  # both themes, so `mode` can switch without a rebuild
     done
 }
 
+# bluefairy/module-csp-page-cache keeps the CSP script hashes with pages in Magento's built-in page cache; without it
+# every inline script on a cached page is refused under strict CSP, Hyvä's own included. It used to be copied out of
+# the served install's vendor/, but the base stores are clean (no bluefairy/* since 2026-12-10, and they stay so),
+# so it comes the way every other package reaches the copy: composer, through the repositories the copy already
+# has, at a PINNED commit (the package has no tagged release). Override with CSP_PAGE_CACHE_REF=<40-hex sha>.
+CSP_PAGE_CACHE_REF=${CSP_PAGE_CACHE_REF:-dd75784d343828dfd4a565fa895ca0ba570b4006}
+
 csp_page_cache() {
-    # The served installs carry bluefairy/module-csp-page-cache, which keeps the CSP script hashes with pages in
-    # Magento's built-in page cache; without it every inline script on a cached page is refused under strict CSP,
-    # Hyvä's own included. Removing bluefairy/* takes it out, so it comes back from the served install's vendor/
-    # (read only), and the throwaway's strict mode matches the served strict store.
-    local src=$ROOT/csp-page-cache-m$v
-    [ -f "/var/www/m$v/vendor/bluefairy/module-csp-page-cache/composer.json" ] || return 1
-    rsync -a --delete "/var/www/m$v/vendor/bluefairy/module-csp-page-cache/" "$src/" || return 1
-    $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-csp-page-cache \
-        "{\"type\":\"path\",\"url\":\"$src\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-csp-page-cache\":\"1.0.0\"}}}" || return 1
-    $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction "bluefairy/module-csp-page-cache:1.0.0" || return 1
+    [[ "$CSP_PAGE_CACHE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "CSP_PAGE_CACHE_REF must be a full commit sha" >&2; return 1; }
+    $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction --no-audit \
+        "bluefairy/module-csp-page-cache:dev-main#$CSP_PAGE_CACHE_REF" || return 1
+    [ "$(csp_page_cache_installed ref)" = "$CSP_PAGE_CACHE_REF" ] \
+        || { echo "bluefairy/module-csp-page-cache installed at $(csp_page_cache_installed ref), not $CSP_PAGE_CACHE_REF" >&2; return 1; }
+    echo "bluefairy/module-csp-page-cache: $(csp_page_cache_installed text)"
+}
+
+# csp_page_cache_installed ref|text: what the copy really holds, from its own vendor/composer/installed.json.
+csp_page_cache_installed() {
+    python3 - "$C/vendor/composer/installed.json" "$1" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+pkgs = data.get("packages", data)
+p = next((p for p in pkgs if p.get("name") == "bluefairy/module-csp-page-cache"), None)
+if p is None:
+    print("not installed"); sys.exit(0)
+src = p.get("source") or p.get("dist") or {}
+ref = src.get("reference", "")
+if sys.argv[2] == "ref":
+    print(ref)
+else:
+    print(f'{p.get("version")} at commit {ref} from {src.get("url", "an unrecorded source")}')
+PY
 }
 
 theme_id() {
@@ -271,6 +292,7 @@ test)
     else
         tested="$tested; bluefairy/module-recipes: the copy placed at setup (set E2E_BASE_TREE to record its tree)"
     fi
+    tested="$tested; bluefairy/module-csp-page-cache $(csp_page_cache_installed text)"
     # The suite's exit status is read with rc=$? straight after Playwright: its output goes to log.txt, not through
     # a pipe (a pipeline's status is the last command's).
     BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE" npx playwright test "$@" > "$E2E_RUN_DIR/log.txt" 2>&1
