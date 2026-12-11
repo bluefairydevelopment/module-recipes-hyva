@@ -25,6 +25,11 @@ if (!['strict', 'plain'].includes(process.env.RECIPES_CSP_MODE)) {
  * report/results.json), screenshots/ (rig/run-folder.js names them <spec>-<step>-<theme>.png), summary.txt and
  * log.txt. Run without E2E_RUN_DIR, Playwright writes a stamped folder under ./e2e-runs (git-ignored).
  */
+// Whether this file stamped the folder itself (E2E_RUN_DIR unset) rather than being handed one, as the rig scripts
+// hand it. Only a stamped folder exercises the hand-over to the workers below, so specs/99 runs only then.
+if (!process.env.E2E_RUN_DIR) {
+    process.env.E2E_RUN_DIR_STAMPED = '1';
+}
 const runDir = path.resolve(
     process.env.E2E_RUN_DIR || path.join(__dirname, 'e2e-runs', new Date().toISOString().replace(/[-:.]/g, ''))
 );
