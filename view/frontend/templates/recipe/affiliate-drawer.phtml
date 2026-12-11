@@ -241,8 +241,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
         <!-- Footer -->
         <div class="border-t border-gray-200 px-4 py-3">
             <?php /* THE FTC DISCLOSURE, at text-gray-500 (4.83:1) rather than
-                     text-gray-400 (2.60:1). The one line on the page a regulator
-                     cares about was the hardest to read on it. WCAG 1.4.3. */ ?>
+                     text-gray-400 (2.60:1), so the one line on the page a regulator
+                     cares about meets the contrast minimum. WCAG 1.4.3. */ ?>
             <p class="text-xs text-gray-500">
                 <?= $escaper->escapeHtml(__('Affiliate links may earn us a commission at no extra cost to you.')) ?>
             </p>

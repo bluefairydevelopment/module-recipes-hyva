@@ -69,8 +69,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             },
             // measure and label only: they are the two keys the approval reads
             // (PromotesSubmissionToRecipe). A field it does not read is a field the
-            // shopper fills in for nothing, which is why the type and affiliate URL
-            // inputs were removed here as they were from the core's Luma form.
+            // shopper fills in for nothing, so this form, like the core's Luma form,
+            // has no type or affiliate URL input.
             ingredientsJson() {
                 return JSON.stringify(this.ingredients.map(i => ({
                     measure: i.measure,
@@ -230,8 +230,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 </template>
             </div>
             <?php /* Rendered DISABLED; Alpine's :disabled binding enables it once the
-                 component is live. Before that a click did nothing and said nothing.
-                 Until then its title (also its accessible description) says why,
+                 component is live, so it never takes a click it cannot act on.
+                 While it is disabled its title (also its accessible description) says why,
                  and Alpine's :title binding removes it. With JavaScript off it is
                  never enabled, so the page says so. */ ?>
             <noscript>
