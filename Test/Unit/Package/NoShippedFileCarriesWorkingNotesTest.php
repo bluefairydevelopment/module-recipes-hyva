@@ -12,7 +12,8 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * M2MAP-1078: the words we use while working - tracker keys, "cure", "planted specimen", "positive control",
- * a reviewer's "adversarial review", paths on a developer's machine - do not belong in what a merchant installs.
+ * a reviewer's "adversarial review", "mutant", "sweep", "measured, not assumed", paths on a developer's machine - do
+ * not belong in what a merchant installs.
  * module-recipes has carried this sweep since 1.4.0 (in ShippedDocsMatchTheCodeTest); this package had none, and its 1.5.0 changelog, a template and module.css shipped such words.
  *
  * THE SUBJECT IS WHAT SHIPS. The walk reads the package on disk and leaves out exactly what `.gitattributes`
@@ -33,6 +34,7 @@ class NoShippedFileCarriesWorkingNotesTest extends TestCase
         . '|\\bcur(?:e[ds]?|ing)\\b|\\bplanted\\b|\\bspecimens?\\b|\\badversarial\\b'
         . '|control that proves|\\bas controls\\b|\\bcarries controls\\b|\\bnew controls\\b|positive control'
         . '|mutation-(?:proven|verified)|seen (?:red|to fail)|\\bround \\d+\\b|\\breview rounds?\\b'
+        . '|\\bmutants?\\b|\\bmutation\\b|\\bsweep\\b|measured, not assumed'
         . '|\\/Users\\/|~\\/Sites|\\.worktrees|hyvatest|luma\\.bluefairy|\\brig\\b|\\bestate\\b|\\bbfd-/i';
 
     /** 31 files ship today; a collapse of the search space must fail, not pass quietly. */
@@ -163,13 +165,15 @@ class NoShippedFileCarriesWorkingNotesTest extends TestCase
             'a specimen for every rule', 'an adversarial review', 'the control that proves it', 'with the fixed form as controls',
             'and carries controls: the glob', 'three new controls', 'a positive control', 'Measured on /Users/x',
             'in ~/Sites/x', 'seen red', 'round 3', 'on the rig', 'the estate', 'bfd-rig', 'Jennifer said',
+            'a mutant of the template', 'three mutants', 'a mutation of the rule', 'a sweep now checks',
+            'Measured, not assumed: 47 entries',
         ];
         foreach ($working as $phrase) {
             self::assertMatchesRegularExpression(self::WORKING_WORDS, $phrase, "the sweep cannot see: {$phrase}");
         }
         $merchant = ['Controls now bind :value', 'a control that stops working when script is refused',
             'security and privacy', 'an accurate count', 'procure the ingredients', 'UTF-8', 'SHA-256', 'PSR-12',
-            'text-gray-600 and mt-2', 'a rigorous check',
+            'text-gray-600 and mt-2', 'a rigorous check', 'sweeping the old rows', 'measured in minutes',
         ];
         foreach ($merchant as $phrase) {
             self::assertDoesNotMatchRegularExpression(self::WORKING_WORDS, $phrase, "the sweep refuses: {$phrase}");
