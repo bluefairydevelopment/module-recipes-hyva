@@ -7,10 +7,16 @@ const { test, expect } = require('@playwright/test');
  * now rendered disabled, with :disabled bound to the component's addLocked (false), so Alpine enables them the moment
  * they work.
  *
+ * Until then each also carries a title from the server, "Available once the page has loaded", which is its accessible
+ * description too, and Alpine's :title binding (bound to null) removes it. A page where Alpine never starts therefore
+ * says why the buttons are disabled, without a message that appears and then moves the form.
+ *
  * This holds the request for Alpine itself, so the page is exactly in that window, and requires both buttons to be
- * disabled there; then lets Alpine through and requires them enabled and adding rows. It runs in both modes (strict
- * CSP loads Alpine's CSP build, plain the standard one; either is held). Store: rig/hyva-serve.sh.
+ * disabled there, with the title; then lets Alpine through and requires them enabled, without it, and adding rows. It
+ * runs in both modes (strict CSP loads Alpine's CSP build, plain the standard one; either is held).
+ * Store: rig/hyva-serve.sh.
  */
+const HINT = 'Available once the page has loaded';
 test("the submission form's Add buttons are disabled until Alpine runs, then work", async ({ page }) => {
     /** @type {(value?: unknown) => void} */
     let release = () => {};
@@ -40,10 +46,18 @@ test("the submission form's Add buttons are disabled until Alpine runs, then wor
 
     await expect(addIngredient, 'before Alpine has run').toBeDisabled();
     await expect(addStep, 'before Alpine has run').toBeDisabled();
+    // Why they are disabled, from the server: a title (hover) that is also the accessible description.
+    for (const button of [addIngredient, addStep]) {
+        await expect(button, 'before Alpine has run: the reason').toHaveAttribute('title', HINT);
+        await expect(button, 'before Alpine has run: the reason, announced').toHaveAccessibleDescription(HINT);
+    }
 
     release();
     await expect(addIngredient, 'once Alpine has run').toBeEnabled();
     await expect(addStep, 'once Alpine has run').toBeEnabled();
+    for (const button of [addIngredient, addStep]) {
+        await expect(button, 'once Alpine has run: no reason left behind').not.toHaveAttribute('title');
+    }
     const ingredients = page.locator('input[aria-label="Ingredient name"]');
     const before = await ingredients.count();
     await addIngredient.click();

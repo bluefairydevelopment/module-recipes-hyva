@@ -43,6 +43,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             // Alpine has evaluated the component, which is when their clicks work.
             // A property, not a literal, because the CSP build evaluates no literals.
             addLocked: false,
+            // The same buttons carry a title from the server saying why they are
+            // disabled; :title is bound to this, and Alpine removes an attribute
+            // bound to null, so the title goes when the buttons start to work.
+            addHint: null,
             addIngredient() {
                 this.ingredients.push({ measure: '', label: '' });
             },
@@ -234,7 +238,9 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             </div>
             <?php /* Rendered DISABLED; Alpine's :disabled binding enables it once the
                  component is live. Before that a click did nothing and said nothing.
-                 With JavaScript off it never is, so the page says so. */ ?>
+                 Until then its title (also its accessible description) says why,
+                 and Alpine's :title binding removes it. With JavaScript off it is
+                 never enabled, so the page says so. */ ?>
             <noscript>
                 <p class="mb-2 text-sm text-gray-700">
                     <?= $escaper->escapeHtml(__('Adding ingredients needs JavaScript, which is turned off in this browser.')) ?>
@@ -244,6 +250,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     @click="addIngredient"
                     disabled
                     :disabled="addLocked"
+                    title="<?= $escaper->escapeHtmlAttr(__('Available once the page has loaded')) ?>"
+                    :title="addHint"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -289,6 +297,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     @click="addStep"
                     disabled
                     :disabled="addLocked"
+                    title="<?= $escaper->escapeHtmlAttr(__('Available once the page has loaded')) ?>"
+                    :title="addHint"
                     class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
