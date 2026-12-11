@@ -34,7 +34,7 @@ class NoShippedFileCarriesWorkingNotesTest extends TestCase
         . '|\\bcur(?:e[ds]?|ing)\\b|\\bplanted\\b|\\bspecimens?\\b|\\badversarial\\b'
         . '|control that proves|\\bas controls\\b|\\bcarries controls\\b|\\bnew controls\\b|positive control'
         . '|mutation-(?:proven|verified)|seen (?:red|to fail)|\\bround \\d+\\b|\\breview rounds?\\b'
-        . '|\\bmutants?\\b|\\bmutation\\b|\\bsweep\\b|measured, not assumed'
+        . '|\\bmutants?\\b|\\bmutation\\b|\\bsweep\\b|measured, not assumed|\\bmeasured against\\b'
         . '|\\/Users\\/|~\\/Sites|\\.worktrees|hyvatest|luma\\.bluefairy|\\brig\\b|\\bestate\\b|\\bbfd-/i';
 
     /** 31 files ship today; a collapse of the search space must fail, not pass quietly. */
@@ -166,7 +166,7 @@ class NoShippedFileCarriesWorkingNotesTest extends TestCase
             'and carries controls: the glob', 'three new controls', 'a positive control', 'Measured on /Users/x',
             'in ~/Sites/x', 'seen red', 'round 3', 'on the rig', 'the estate', 'bfd-rig', 'Jennifer said',
             'a mutant of the template', 'three mutants', 'a mutation of the rule', 'a sweep now checks',
-            'Measured, not assumed: 47 entries',
+            'Measured, not assumed: 47 entries', 'Measured against the builds Hyva ships',
         ];
         foreach ($working as $phrase) {
             self::assertMatchesRegularExpression(self::WORKING_WORDS, $phrase, "the sweep cannot see: {$phrase}");

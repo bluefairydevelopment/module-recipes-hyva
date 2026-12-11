@@ -53,16 +53,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             open: false,
             opener: null,
             inerted: [],
-            // THE OPEN EVENT IS BOUND DECLARATIVELY, on the element, and that is a
-            // bug fix and not a tidy-up. This used to register the listener by
-            // hand in init() and unregister it through `this.$cleanup(...)` -
-            // AND THERE IS NO $cleanup MAGIC IN ALPINE. Measured against the
-            // builds this theme ships: alpine3.js and alpine3-csp.js register
-            // nine magics between them ($data, $dispatch, $el, $id, $nextTick,
-            // $refs, $root, $store, $watch) and `cleanup` is not one of them. So
-            // init() threw TypeError every time the drawer rendered, on a plain
-            // store as much as a CSP one. `@open-affiliate-drawer.window` needs
-            // no listener bookkeeping: Alpine removes it with the element.
+            // The open event is bound on the element (@open-affiliate-drawer.window),
+            // so Alpine removes the listener together with the element.
             destroy() {
                 // Only the inert flags need undoing, and only the ones we set.
                 this.releaseBackground();
