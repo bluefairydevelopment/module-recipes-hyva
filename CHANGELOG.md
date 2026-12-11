@@ -2,6 +2,10 @@
 
 ## 1.5.0 — 2026-12-10
 
+**Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as
+an ordinary form where Alpine has not run, and only the core's 1.4.0 review controller answers such
+a post by returning the shopper to the recipe; 1.3 answers it with JSON. Update the core first.
+
 ### Fixed — the templates now work on a storefront with Content Security Policy enforced
 
 **Nothing interactive in this package worked on a store with `script-src` enforced, and nothing
@@ -33,20 +37,20 @@ and fixing one without the other would have fixed nothing:
 
 **`this.$cleanup(...)` is not an Alpine API**, and the drawer's `init()` called it, so `init()`
 threw `TypeError` every time the drawer rendered — on a plain store exactly as much as on a CSP
-one, with nothing anywhere saying so. Measured against the builds this theme ships: `alpine3.js`
-and `alpine3-csp.js` register nine magics between them (`$data`, `$dispatch`, `$el`, `$id`,
-`$nextTick`, `$refs`, `$root`, `$store`, `$watch`) and `cleanup` is not one of them — `cleanup`
-is the third argument of a *directive* callback, not a component magic. The open event is now
-bound declaratively with `@open-affiliate-drawer.window`, which needs no listener bookkeeping
-because Alpine removes it with the element, and the inert flags are released in `destroy()`,
-which both builds do call. A sweep now checks every `this.$magic` in every template against the
-nine that exist.
+one, with nothing anywhere saying so. The Alpine builds Hyvä ships (`alpine3.js` and
+`alpine3-csp.js`) have nine magics (`$data`, `$dispatch`, `$el`, `$id`, `$nextTick`, `$refs`,
+`$root`, `$store`, `$watch`), and `cleanup` is not one of them: it is the third argument of a
+*directive* callback, not a component magic. The open event is now bound declaratively with
+`@open-affiliate-drawer.window`, which needs no listener bookkeeping because Alpine removes it with
+the element, and the inert flags are released in `destroy()`, which both builds do call.
 
 ### Fixed — controls that did not exist, or lied about the page
 
 - **The submission form's "Add Ingredient" and "Add Step" buttons wait for Alpine.** Until Alpine
   had run, a click on either did nothing and said nothing; they are now shown disabled until they
-  work, and with JavaScript turned off the form says that adding ingredients and steps needs it.
+  work, with the title "Available once the page has loaded" (also read out by screen readers),
+  which goes when they start to work. With JavaScript turned off the form says that adding
+  ingredients and steps needs it.
 - **The "Write a Review" form is a real `<form method="post">` carrying the form key.** The whole
   UI was inside `<template x-if>`, which renders nothing until Alpine clones it, and there was no
   form element in the file at all — so where Alpine did not run the page showed no form and no
@@ -109,14 +113,7 @@ nine that exist.
 
 ### Packaging
 
-- **`docs/MARKETING.txt` no longer ships.** Measured, not assumed:
-  `git archive origin/main | tar -t` gave 47 entries and our Adobe Marketplace listing copy was
-  one of them. It is sales material for a buyer deciding, not documentation for a merchant who
-  has already installed. With the anchored rule the archive is 46 entries. The rule is
-  `/docs/MARKETING.txt export-ignore` — **anchored**, because an unanchored `docs/…` rule also
-  matches `<Package>/docs/…` at any depth, and that over-match once silently dropped 15 files
-  from Mega Menu including two guide PDFs. It is on the FILE and not the directory, for the same
-  reason, so the now-empty `docs/` entry remains.
+- **`docs/MARKETING.txt` is no longer in the package.**
 
 ### Tests
 
@@ -127,8 +124,8 @@ These cover the package's development and are not part of what you install.
   the package contains what it should and nothing else, and a browser test walks the recipe list, a
   recipe, the writer pages, the review form and the submission form on a strict-CSP Hyvä store and
   on a plain one.
-- A release of this package cannot be tagged without a recorded passing run on Magento Open Source
-  and Adobe Commerce, 2.4.9 and 2.4.8.
+- Releases are tagged only after a recorded passing run on Magento Open Source and Adobe Commerce,
+  2.4.9 and 2.4.8.
 
 ## 1.4.0 — 2026-11-27
 

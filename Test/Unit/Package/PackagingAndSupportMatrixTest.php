@@ -326,4 +326,34 @@ class PackagingAndSupportMatrixTest extends TestCase
         self::assertSame('bluefairy/module-recipes-hyva', (string) self::composer()['name']);
         self::assertSame('MIT', (string) self::composer()['license']);
     }
+
+    /**
+     * The core this package needs: 1.4. The review form posts as an ordinary form when Alpine has not run, and only
+     * the core's 1.4.0 review controller answers such a post with a redirect; 1.3 answers it with JSON. The README
+     * states the same constraint in both places it names one, and no shipped document still says ^1.3.
+     */
+    public function testTheCoreConstraintIsTheReleaseWhoseReviewControllerAnswersAFormPost(): void
+    {
+        self::assertSame('^1.4', (string) (self::composer()['require']['bluefairy/module-recipes'] ?? ''));
+        $readme = (string) file_get_contents(self::ROOT . '/README.md');
+        self::assertStringContainsString('`BlueFairy_Recipes ^1.4`', $readme);
+        self::assertStringContainsString('This package requires it (^1.4)', $readme);
+        self::assertStringNotContainsString('^1.3', $readme);
+        self::assertStringContainsString(
+            '**Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).**',
+            (string) file_get_contents(self::ROOT . '/CHANGELOG.md'),
+            'the 1.5.0 changelog does not say the core constraint was raised'
+        );
+    }
+
+    /**
+     * The changelog's release claim is what the process does, not what a tool enforces: a tag is made after a recorded
+     * passing run. "Cannot be tagged without" claimed a guarantee nothing in the package provides.
+     */
+    public function testTheChangelogClaimsNoMoreThanTheReleaseProcessDoes(): void
+    {
+        $changelog = (string) file_get_contents(self::ROOT . '/CHANGELOG.md');
+        self::assertStringNotContainsString('cannot be tagged without', $changelog);
+        self::assertStringContainsString('Releases are tagged only after a recorded passing run', $changelog);
+    }
 }
