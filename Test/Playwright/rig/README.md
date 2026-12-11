@@ -45,20 +45,24 @@ reports it), giving `src/hyva` or `src/tree`:
 
 Then each package as a merchant would receive it, beside its tree as `<tree>.package.tar`: `git archive` over a
 snapshot of the tracked files (`git stash create`, so a tracked edit is in it and an untracked file is not), which
-also leaves out whatever `.gitattributes` export-ignores. From this repository's root:
+also leaves out whatever `.gitattributes` export-ignores. Its git object id goes into the tree's `.e2e-revision` as
+`package=`, which binds the archive to the recorded revision. From this repository's root:
 
 ```
-S=$(git stash create); git archive --format=tar "${S:-HEAD}" | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva.package.tar'
+A=${TMPDIR:-/tmp}/hyva.package.tar; S=$(git stash create); git archive --format=tar "${S:-HEAD}" > "$A" && $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva.package.tar' < "$A" && echo "package=$(git hash-object "$A")" | $RIG_HOME/bin/rig ssh 'cat >> ~/it-recipes-pw/src/hyva/.e2e-revision'; rm -f "$A"
 ```
 
 and from `bluefairy/module-recipes`' root (its package is the `Recipes/` directory):
 
 ```
-S=$(git stash create); git archive --format=tar "${S:-HEAD}:Recipes" | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/tree.package.tar'
+A=${TMPDIR:-/tmp}/recipes.package.tar; S=$(git stash create); git archive --format=tar "${S:-HEAD}:Recipes" > "$A" && $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/tree.package.tar' < "$A" && echo "package=$(git hash-object "$A")" | $RIG_HOME/bin/rig ssh 'cat >> ~/it-recipes-pw/src/tree/.e2e-revision'; rm -f "$A"
 ```
 
-`setup` refuses an archive in which any file differs from the same file in the uploaded tree, installs the store
-from the two archives, and checks the store's copies are exactly them; every `test` records it again. A tree that
+Write `.e2e-revision` (above) first: these lines add to it. `setup` and `test` refuse an archive whose object id is
+not the recorded `package=`, or that has none, so a stale archive is refused even when the newer tree only adds files
+(which a file-by-file comparison alone would not see). `setup` also refuses an archive in which any file differs from
+the same file in the uploaded tree, installs the store from the two archives, and checks the store's copies are
+exactly them; every `test` records it again. A tree that
 is itself a git checkout needs no archive: the scripts make it there the same way.
 
 and:
@@ -110,26 +114,27 @@ at `$E2E_RUN_DIR` if you set it, else `~/it-recipes-pw/e2e-runs/<UTC stamp>-<sha
 | :--- | :--- |
 | `summary.txt` | the command, commit and git tree, what was tested (the package archives of the trees, and whether the store's copies are exactly them), the csp-page-cache commit and sha256, the install (Magento version, edition, PHP), the mode with the store view's theme and CSP rows, UTC start and finish, **Playwright's own exit status**, passed, failed, flaky and skipped out of the total, the verdict, and **the script's own exit status** |
 | `log.txt` | the full console output |
+| `run-folder-check.log` | the output of spec 99, run after the suite with `E2E_RUN_DIR` unset |
 | `report/` | the HTML report (`open: 'never'`) and `results.json` |
 | `screenshots/` | one per test (`screenshot: 'on'`, so a passing run has them too), named `<spec>-<step>-<theme>.png` (`hyva-strict` or `hyva-permissive`) by `run-folder.js` |
 
-The exit status is read with `rc=$?` straight after Playwright, whose output goes to `log.txt`. `test` exits with
-Playwright's status, or with 1 when Playwright said 0 but the verdict is RED (no `results.json`, nothing counted), and
-`summary.txt` records that as "Script exit". After each `test`, copy its folder to the Mac **before** stopping the rig
+The exit status is read with `rc=$?` straight after Playwright, whose output goes to `log.txt`. The verdict is GREEN
+only when Playwright exited 0, nothing failed, the **store check** is `ok` and the **run-folder check** is 0. The store
+check is not `ok` when either package's copy in the store differs from its archive, when the base tree has no verified
+archive (`E2E_BASE_TREE` not given, or its archive refused), or when the csp-page-cache record has no sha256. `test`
+exits with Playwright's status, or with 1 when Playwright said 0 but the verdict is RED, and `summary.txt` records that
+as "Script exit". After each `test`, copy its folder to the Mac **before** stopping the rig
 (on the Mac):
 
 ```
 RUN=$($RIG_HOME/bin/rig ssh 'cat ~/it-recipes-pw/e2e-runs/LATEST') && D=~/Sites/.worktrees/e2e-runs/recipes-hyva/$(basename "$RUN") && mkdir -p "$D" && $RIG_HOME/bin/rig ssh "tar -C '$RUN' -czf - ." | tar -xzf - -C "$D" && cat "$D/summary.txt"
 ```
 
-`specs/99-one-run-folder.spec.js` checks that Playwright's workers write into the run folder the runner chose. `test`
-hands every process the folder through `E2E_RUN_DIR`, where the check could not fail, so there it is **skipped** (it
-counts as one skipped test). It runs, and can fail, with the variable unset (no store needed; it leaves a folder under
-`e2e-runs/` in the tree, which the line removes):
-
-```
-$RIG_HOME/bin/rig ssh 'cd ~/it-recipes-pw/src/hyva/Test/Playwright && env -u E2E_RUN_DIR BFD_HYVA_CSP_BASE_URL=http://127.0.0.1:5249 RECIPES_CSP_MODE=strict PLAYWRIGHT_BROWSERS_PATH=$HOME/it-recipes-pw/ms-playwright npx --no-install playwright test specs/99-one-run-folder.spec.js --reporter=list; rc=$?; rm -rf e2e-runs; exit $rc'
-```
+`specs/99-one-run-folder.spec.js` checks that Playwright's workers write into the run folder the runner chose. Inside
+the suite `test` hands every process the folder through `E2E_RUN_DIR`, where the check could not fail, so there it is
+**skipped** (it counts as one skipped test). After the suite, `test` runs it once more with `E2E_RUN_DIR` unset, where
+it can fail, and records its exit as the run-folder check (a skip there counts as a failure); its output is
+`run-folder-check.log`, and the folder it stamps in the tree is removed.
 
 ## 4. Stop and remove
 

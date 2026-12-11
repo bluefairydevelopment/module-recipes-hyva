@@ -20,7 +20,13 @@
 #   pw_e2e_end <rc> <theme> <theme text> <store dir> <php> <tested text> <command text>
 #                                        after the run: screenshots/ and the totals (run-folder.js), summary.txt
 #                                        with <rc> - the suite's own exit status, which the caller reads with
-#                                        `rc=$?` straight after Playwright, never through a pipe - and log.txt shown
+#                                        `rc=$?` straight after Playwright, never through a pipe - and log.txt shown.
+#                                        GREEN only when, besides Playwright's 0 and no failed test, the caller set
+#                                        PW_E2E_STORE_CHECK=ok (the store's copies ARE the package archives of the
+#                                        trees under test) and pw_run_folder_check set PW_E2E_RUNDIR_CHECK=0
+#   pw_run_folder_check <playwright dir> [VAR=value ...]
+#                                        after the suite: specs/99-one-run-folder.spec.js with E2E_RUN_DIR unset,
+#                                        the one setting in which it can fail; log in run-folder-check.log
 #   PW_RSYNC_EXCLUDES                    what a copy of /var/www/m<v> never takes: generated/, var/, pub/static,
 #                                        pub/media (the store under test needs none of the served catalogue's
 #                                        images), integration tmp, and the served install's secrets - app/etc/env.php
@@ -120,8 +126,12 @@ pw_e2e_end() {
     phpv=$($php -r 'echo PHP_VERSION;' 2>/dev/null)
     pwv=$(npx --no-install playwright --version 2>/dev/null)
     t() { printf '%s\n' "$totals" | sed -n "s/^$1=//p"; }
+    # What the run tested must be what ships (PW_E2E_STORE_CHECK, set by the caller from pw_same_as_archive), and the
+    # run-folder check must have run and passed (pw_run_folder_check). Unset is not ok: a caller that skipped either
+    # gets a RED verdict, not a quiet GREEN.
+    local storecheck=${PW_E2E_STORE_CHECK:-not checked} rdc=${PW_E2E_RUNDIR_CHECK:-not run}
     verdict=RED
-    [ "$rc" = 0 ] && [ "$trc" = 0 ] && [ "$(t failed)" = 0 ] && verdict=GREEN
+    [ "$rc" = 0 ] && [ "$trc" = 0 ] && [ "$(t failed)" = 0 ] && [ "$storecheck" = ok ] && [ "$rdc" = 0 ] && verdict=GREEN
     # The calling script's own exit status, recorded here and exited with by the caller: Playwright's, or 1 when
     # Playwright said 0 but the verdict is RED (no results.json, nothing counted).
     PW_E2E_EXIT=$rc
@@ -149,6 +159,8 @@ pw_e2e_end() {
             echo "Totals:        NONE - report/results.json is missing, unreadable or empty (run-folder.js rc=$trc):"
             printf '%s\n' "$totals" | sed 's/^/  /'
         fi
+        echo "Store check:   $storecheck (the store's installed copies against the package archives of the trees under test; anything but ok is RED)"
+        echo "Run-folder check: $rdc (specs/99-one-run-folder.spec.js with E2E_RUN_DIR unset, after the suite; log in run-folder-check.log; anything but 0 is RED)"
         echo "Verdict:       $verdict"
         echo "Script exit:   $PW_E2E_EXIT (the test command's own exit status: Playwright's, or 1 on a RED verdict)"
     } > "$E2E_RUN_DIR/summary.txt"
@@ -176,7 +188,7 @@ pw_e2e_end() {
 #   pw_place_package <archive.tar> <dir>   <dir> becomes exactly the archive's contents
 #   pw_same_as_archive <archive.tar> <dir> prints whether <dir> holds exactly the archive's files; status 0 if so
 pw_package_archive() {
-    local repo=$1 sub=$2 out=$3 top snap src tmp bad n
+    local repo=$1 sub=$2 out=$3 top snap src tmp bad n want got
     src=$repo; [ "$sub" = . ] || src=$repo/$sub
     top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || top=
     if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$repo" && pwd -P)" ]; then
@@ -193,6 +205,20 @@ pw_package_archive() {
             git -C "$repo" archive --format=tar "$snap:$sub" > "$out" || return 1
         fi
     elif [ -s "$repo.package.tar" ]; then
+        # BOUND TO THE RECORD. The comparison below only proves every file in the archive is in the tree; an archive
+        # of an OLDER commit whose newer tree only ADDED files passes it. So the upload records the archive's own
+        # `git hash-object` as package= in .e2e-revision, written with the tree, and an archive that is not that one
+        # is refused.
+        want=$(sed -n 's/^package=//p' "$repo/.e2e-revision" 2>/dev/null)
+        got=$(git hash-object "$repo.package.tar" 2>/dev/null) || got=
+        if [ -z "$want" ]; then
+            echo "REFUSED: $repo/.e2e-revision records no package= (the git hash-object of the archive uploaded with the tree, README section 1)" >&2
+            return 2
+        fi
+        if [ "$got" != "$want" ]; then
+            echo "REFUSED: $repo.package.tar is not the archive recorded with the tree (git hash-object ${got:-unreadable}, recorded $want): upload the tree, its record and its archive together (README section 1)" >&2
+            return 2
+        fi
         cp "$repo.package.tar" "$out" || return 1
     else
         echo "REFUSED: $repo has no .git and there is no $repo.package.tar beside it (README section 1)" >&2
@@ -212,6 +238,29 @@ pw_package_archive() {
 
 pw_place_package() {
     rm -rf "${2:?}" && mkdir -p "$2" && tar -xf "$1" -C "$2"
+}
+
+# pw_run_folder_check <playwright dir> [VAR=value ...]: specs/99-one-run-folder.spec.js checks that Playwright's
+# workers write into the folder the runner chose. Inside `test`, E2E_RUN_DIR is handed in and the spec skips itself (it
+# could not fail there), so this runs it once more with E2E_RUN_DIR unset, the one setting where it can fail, with the
+# suite's own VAR=value settings. Sets PW_E2E_RUNDIR_CHECK: 0 only when the spec ran and passed. Its log is
+# run-folder-check.log in the run folder; the folder it stamps under <playwright dir>/e2e-runs is removed after.
+pw_run_folder_check() {
+    local dir=$1 log=$E2E_RUN_DIR/run-folder-check.log before d rc
+    shift
+    before=$(ls "$dir/e2e-runs" 2>/dev/null)
+    ( cd "$dir" && env -u E2E_RUN_DIR -u E2E_RUN_DIR_STAMPED "$@" \
+        npx --no-install playwright test specs/99-one-run-folder.spec.js --reporter=list ) > "$log" 2>&1
+    rc=$?
+    for d in $(ls "$dir/e2e-runs" 2>/dev/null); do
+        printf '%s\n' "$before" | grep -qxF "$d" || rm -rf "${dir:?}/e2e-runs/${d:?}"
+    done
+    [ -n "$before" ] || rmdir "$dir/e2e-runs" 2>/dev/null
+    # A skip exits 0 too: only "1 passed" is a pass.
+    if [ "$rc" = 0 ] && ! grep -qE '(^|[^0-9])1 passed' "$log"; then
+        rc="0 but the spec did not pass (skipped?)"
+    fi
+    PW_E2E_RUNDIR_CHECK=$rc
 }
 
 pw_same_as_archive() {

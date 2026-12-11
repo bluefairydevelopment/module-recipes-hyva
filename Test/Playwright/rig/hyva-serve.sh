@@ -350,26 +350,44 @@ test)
     if [ "$MODE" = strict ]; then label=hyva-strict; name="Hyva strict CSP"; else label=hyva-permissive; name="Hyva permissive (no CSP)"; fi
     # The store's installed copies against the package archives of the trees under test: what a merchant would
     # install from them, so an untracked or export-ignored file in a tree cannot pass as tested.
-    same() {  # same <tree> <sub|.> <name> <vendor dir>
+    # Anything not shown to be what ships makes the verdict RED (PW_E2E_STORE_CHECK): a copy that differs from its
+    # archive, a tree with no verified archive, a base module whose tree was not named, a csp-page-cache that is not
+    # the verified extraction.
+    same() {  # same <tree> <sub|.> <name> <vendor dir>: sets SAME_TEXT; status 0 when the copy is the archive
         local out
         if out=$(pw_package_archive "$1" "$2" "$PKGS/tested-$3.tar" 2>&1); then
-            echo "the store's copy is $(pw_same_as_archive "$PKGS/tested-$3.tar" "$4")"
-        else
-            echo "WARNING: no package archive of the tree, so the store's copy is unverified: $out"
+            if out=$(pw_same_as_archive "$PKGS/tested-$3.tar" "$4"); then
+                SAME_TEXT="the store's copy is $out"; return 0
+            fi
+            SAME_TEXT="the store's copy is $out"; return 1
         fi
+        SAME_TEXT="WARNING: no package archive of the tree, so the store's copy is unverified: $out"; return 1
     }
-    tested="the package archive of $HYVA (git archive of its tracked files; bluefairy/module-recipes-hyva $HVER): $(same "$HYVA" . hyva "$C/vendor/bluefairy/module-recipes-hyva")"
+    bad=
+    same "$HYVA" . hyva "$C/vendor/bluefairy/module-recipes-hyva" || bad="$bad module-recipes-hyva"
+    tested="the package archive of $HYVA (git archive of its tracked files; bluefairy/module-recipes-hyva $HVER): $SAME_TEXT"
     if [ -n "${E2E_BASE_TREE:-}" ]; then
         base_rev=$(sed -n 's/^commit=//p' "$E2E_BASE_TREE/.e2e-revision" 2>/dev/null)
-        tested="$tested; bluefairy/module-recipes $VER, the package archive of $E2E_BASE_TREE/Recipes at ${base_rev:-an unrecorded commit}: $(same "$E2E_BASE_TREE" Recipes base "$C/vendor/bluefairy/module-recipes")"
+        same "$E2E_BASE_TREE" Recipes base "$C/vendor/bluefairy/module-recipes" || bad="$bad module-recipes"
+        tested="$tested; bluefairy/module-recipes $VER, the package archive of $E2E_BASE_TREE/Recipes at ${base_rev:-an unrecorded commit}: $SAME_TEXT"
     else
-        tested="$tested; bluefairy/module-recipes: the copy placed at setup (set E2E_BASE_TREE to record its tree)"
+        bad="$bad module-recipes(no-E2E_BASE_TREE)"
+        tested="$tested; WARNING: bluefairy/module-recipes is unverified, the copy placed at setup (set E2E_BASE_TREE to check it)"
     fi
-    tested="$tested; bluefairy/module-csp-page-cache $(csp_page_cache_installed)"
+    csp_text=$(csp_page_cache_installed)
+    case "$csp_text" in
+        *sha256\ not\ checked*) bad="$bad module-csp-page-cache(sha256-not-checked)" ;;
+        1.0.0\ from\ *identical\ to\ the\ store\'s\ vendor\ copy) ;;
+        *) bad="$bad module-csp-page-cache" ;;
+    esac
+    tested="$tested; bluefairy/module-csp-page-cache $csp_text"
+    if [ -z "$bad" ]; then PW_E2E_STORE_CHECK=ok; else PW_E2E_STORE_CHECK="FAILED:$bad"; fi
+    export PW_E2E_STORE_CHECK
     # The suite's exit status is read with rc=$? straight after Playwright: its output goes to log.txt, not through
     # a pipe (a pipeline's status is the last command's).
     BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE" npx playwright test "$@" > "$E2E_RUN_DIR/log.txt" 2>&1
     rc=$?
+    pw_run_folder_check "$HYVA/Test/Playwright" BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE"
     PW_E2E_EXIT=1
     E2E_REPO_NAME="module-recipes-hyva (bluefairy/module-recipes-hyva $HVER)" pw_e2e_end "$rc" "$label" \
         "$name: ${theme:-unknown} on store view default, CSP rows: ${csp:-none}; m$v copy, developer mode" \
