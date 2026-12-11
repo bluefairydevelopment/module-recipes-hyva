@@ -16,7 +16,9 @@
 #                                        to $PW_ROOT/e2e-runs/<UTC stamp>-<sha7>, creates it, records it in
 #                                        $PW_ROOT/e2e-runs/LATEST, and notes the commit, tree and start time. The
 #                                        commit comes from git when <repo-tree> is a checkout, else from the
-#                                        .e2e-revision file the README's upload step writes beside the tree.
+#                                        .e2e-revision rig/upload.sh writes into the tree, once pw_verify_upload has
+#                                        shown the tree is that snapshot (a tree that is not is refused).
+#   pw_verify_upload <repo-tree>         an uploaded tree's tracked files, hashed on the box, are the recorded snapshot
 #   pw_e2e_end <rc> <theme> <theme text> <store dir> <php> <tested text> <command text>
 #                                        after the run: screenshots/ and the totals (run-folder.js), summary.txt
 #                                        with <rc> - the suite's own exit status, which the caller reads with
@@ -82,6 +84,46 @@ SQL
     echo "sandbox database $db, password file $f"
 }
 
+# pw_verify_upload <repo-tree>: a tree uploaded without .git (rig/upload.sh) is exactly the snapshot its record names.
+# <repo-tree>/.e2e-revision must give commit=, snapshot= and tracked= (the snapshot's git tree id), and
+# <repo-tree>.e2e-tracked lists the snapshot's files (`git ls-tree -r`). Each listed file is hashed FROM THE UPLOADED
+# TREE and the git tree id built from those hashes must be tracked=: a file of another commit or another worktree,
+# Test/ included, a missing file or a different list, and the upload is refused (status 2).
+pw_verify_upload() {
+    local repo=$1 rev=$1/.e2e-revision list=$1.e2e-tracked commit snap tracked tmp got n=0 meta path mode type sha h
+    commit=$(sed -n 's/^commit=//p' "$rev" 2>/dev/null)
+    snap=$(sed -n 's/^snapshot=//p' "$rev" 2>/dev/null)
+    tracked=$(sed -n 's/^tracked=//p' "$rev" 2>/dev/null)
+    if [ -z "$commit" ] || [ -z "$snap" ] || [ -z "$tracked" ]; then
+        echo "REFUSED: $rev does not record commit=, snapshot= and tracked= (upload with rig/upload.sh, README section 1)" >&2
+        return 2
+    fi
+    if [ ! -s "$list" ]; then
+        echo "REFUSED: $list, the snapshot's file list, is missing or empty (upload with rig/upload.sh, README section 1)" >&2
+        return 2
+    fi
+    tmp=$(mktemp -d) || return 1
+    git init -q "$tmp/g" || { rm -rf "$tmp"; return 1; }
+    while IFS=$'\t' read -r meta path; do
+        read -r mode type sha <<< "$meta"
+        case $mode in
+            120000) h=$(readlink -n "$repo/$path" 2>/dev/null | git hash-object --stdin) ;;
+            160000) h=$sha ;;
+            *) h=$(git hash-object --no-filters "$repo/$path" 2>/dev/null) || h=$type-missing ;;
+        esac
+        printf '%s %s\t%s\n' "$mode" "$h" "$path"
+        n=$((n + 1))
+    done < "$list" > "$tmp/index-info"
+    got=$(GIT_DIR=$tmp/g/.git git update-index --index-info < "$tmp/index-info" 2>/dev/null \
+        && GIT_DIR=$tmp/g/.git git write-tree --missing-ok 2>/dev/null) || got=
+    rm -rf "$tmp"
+    if [ "$got" != "$tracked" ]; then
+        echo "REFUSED: $repo is not snapshot $snap: its $n tracked files hash to tree ${got:-none (a listed file is missing)}, recorded tracked=$tracked (changed since rig/upload.sh ran; upload again, README section 1)" >&2
+        return 2
+    fi
+    echo "upload: $repo is snapshot $snap of commit $commit ($n tracked files, tree $tracked)"
+}
+
 pw_e2e_begin() {
     local repo=$1 root=${PW_ROOT:-$HOME/it-recipes-pw} stamp top
     E2E_COMMIT=unknown; E2E_TREE=unknown; E2E_WORKTREE="unknown (no git checkout and no .e2e-revision beside the tree)"
@@ -98,7 +140,9 @@ pw_e2e_begin() {
         E2E_TREE=$(git -C "$repo" rev-parse 'HEAD^{tree}')
         # Tracked files only: an untracked file is not part of the module (the archive and the store never see it).
         E2E_WORKTREE=$(git -C "$repo" status --porcelain --untracked-files=no | sed 's/^/  /')
-    elif [ -f "$repo/.e2e-revision" ]; then
+    else
+        # An uploaded tree: it must be the snapshot its record names, file for file, or nothing is run on it.
+        pw_verify_upload "$repo" || return $?
         E2E_COMMIT=$(sed -n 's/^commit=//p' "$repo/.e2e-revision")
         E2E_TREE=$(sed -n 's/^tree=//p' "$repo/.e2e-revision")
         E2E_WORKTREE=$(sed -n 's/^changed=/  /p' "$repo/.e2e-revision")
@@ -155,6 +199,7 @@ pw_e2e_end() {
             echo "Totals:        $(t passed) passed, $(t failed) failed, $(t flaky) flaky, $(t skipped) skipped, of $(t total) tests"
             echo "Screenshots:   $(t screenshots) in screenshots/"
             printf '%s\n' "$totals" | sed -n 's/^failed_test=/Failed:        /p'
+            printf '%s\n' "$totals" | sed -n 's/^menu_clicks=/Menu clicks:   /p'
         else
             echo "Totals:        NONE - report/results.json is missing, unreadable or empty (run-folder.js rc=$trc):"
             printf '%s\n' "$totals" | sed 's/^/  /'
@@ -182,9 +227,10 @@ pw_e2e_end() {
 #   pw_package_archive <repo-tree> <sub|.> <out.tar>
 #       <out.tar> becomes the package archive of <repo-tree> (of its <sub> directory, or of the root for "."):
 #       in a git checkout, `git archive` of a snapshot of the tracked working tree (`git stash create`, so a tracked
-#       edit is in it and an untracked file is not); in a tree uploaded without .git, the <repo-tree>.package.tar the
-#       README's upload step made the same way on the Mac. Either way every file in it must be byte-identical to the
-#       same file in the tree, so an archive of another commit is refused.
+#       edit is in it and an untracked file is not); in a tree uploaded without .git, the <repo-tree>.package.tar
+#       rig/upload.sh made from the same snapshot, accepted only when the tree is that snapshot (pw_verify_upload) and
+#       the archive's own commit id is snapshot=. Either way every file in it must be byte-identical to the same file
+#       in the tree.
 #   pw_place_package <archive.tar> <dir>   <dir> becomes exactly the archive's contents
 #   pw_same_as_archive <archive.tar> <dir> prints whether <dir> holds exactly the archive's files; status 0 if so
 pw_package_archive() {
@@ -206,20 +252,24 @@ pw_package_archive() {
         fi
     elif [ -s "$repo.package.tar" ]; then
         # BOUND TO THE RECORD. The comparison below only proves every file in the archive is in the tree; an archive
-        # of an OLDER commit whose newer tree only ADDED files passes it. So the upload records the archive's own
-        # `git hash-object` as package= in .e2e-revision, written with the tree, and an archive that is not that one
-        # is refused.
-        want=$(sed -n 's/^package=//p' "$repo/.e2e-revision" 2>/dev/null)
-        got=$(git hash-object "$repo.package.tar" 2>/dev/null) || got=
-        if [ -z "$want" ]; then
-            echo "REFUSED: $repo/.e2e-revision records no package= (the git hash-object of the archive uploaded with the tree, README section 1)" >&2
-            return 2
-        fi
+        # of an OLDER commit whose newer tree only ADDED files passes it. So the tree must be the recorded snapshot
+        # (pw_verify_upload), and the archive must have been made from that snapshot: `git archive` writes the
+        # commit it archived into the tar, read back with `git get-tar-commit-id`.
+        pw_verify_upload "$repo" > /dev/null || return 2
+        want=$(sed -n 's/^snapshot=//p' "$repo/.e2e-revision")
+        got=$(git get-tar-commit-id < "$repo.package.tar" 2>/dev/null) || got=
         if [ "$got" != "$want" ]; then
-            echo "REFUSED: $repo.package.tar is not the archive recorded with the tree (git hash-object ${got:-unreadable}, recorded $want): upload the tree, its record and its archive together (README section 1)" >&2
+            echo "REFUSED: $repo.package.tar was archived from ${got:-no commit (not a git archive of a commit)}, not snapshot $want: upload with rig/upload.sh (README section 1)" >&2
             return 2
         fi
-        cp "$repo.package.tar" "$out" || return 1
+        if [ "$sub" = . ]; then
+            cp "$repo.package.tar" "$out" || return 1
+        else
+            # upload.sh archives <sub> of the commit (paths under <sub>/); the package is that directory's contents.
+            tmp=$(mktemp -d) || return 1
+            tar -xf "$repo.package.tar" -C "$tmp" "$sub" && tar -C "$tmp/$sub" -cf "$out" . || { rm -rf "$tmp"; return 1; }
+            rm -rf "$tmp"
+        fi
     else
         echo "REFUSED: $repo has no .git and there is no $repo.package.tar beside it (README section 1)" >&2
         return 2

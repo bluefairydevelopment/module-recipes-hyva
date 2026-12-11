@@ -29,41 +29,32 @@ line.
 
 ## 1. Upload both trees and the rig's lock library
 
-From the root of each repository:
+One command from inside each checkout: this repository as `hyva`, and `bluefairy/module-recipes` (the base module) as
+`tree` with its own copy of the script:
 
 ```
-git ls-files -z | tar --no-xattrs --null -T - -czf - | $RIG_HOME/bin/rig ssh 'rm -rf ~/it-recipes-pw/src/hyva && mkdir -p ~/it-recipes-pw/src/hyva && tar -xzf - -C ~/it-recipes-pw/src/hyva'
+bash Test/Playwright/rig/upload.sh hyva $RIG_HOME/bin/rig ssh
+bash Recipes/Test/Playwright/rig/upload.sh tree $RIG_HOME/bin/rig ssh
 ```
 
-and the same from `bluefairy/module-recipes` into `~/it-recipes-pw/src/tree`. Then, from each repository's root again,
-record which commit each uploaded tree is (the trees on the box are not git checkouts, and each run's `summary.txt`
-reports it), giving `src/hyva` or `src/tree`:
+`upload.sh` takes ONE snapshot of the checkout (`git stash create`, so a tracked edit is in it and an untracked file is
+not; `HEAD` when nothing is edited) and uploads, in one stream, everything the box needs from it:
 
-```
-{ echo "commit=$(git rev-parse HEAD)"; echo "tree=$(git rev-parse 'HEAD^{tree}')"; git status --porcelain --untracked-files=no | sed 's/^/changed=/'; } | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva/.e2e-revision'
-```
+| | |
+| :--- | :--- |
+| `src/<name>/` | the snapshot's tracked files, `Test/` included |
+| `src/<name>/.e2e-revision` | `commit=` (HEAD), `snapshot=`, `tree=` (HEAD's git tree), `tracked=` (the snapshot's git tree) and a `changed=` line per edited file; each run's `summary.txt` reports the commit and the changes |
+| `src/<name>.e2e-tracked` | `git ls-tree -r` of the snapshot: the paths and modes the box hashes the tree against |
+| `src/<name>.package.tar` | the package a merchant would receive: `git archive` of the snapshot (of `Recipes/` for the base module), which leaves out whatever `.gitattributes` export-ignores and carries the snapshot's commit id |
 
-Then each package as a merchant would receive it, beside its tree as `<tree>.package.tar`: `git archive` over a
-snapshot of the tracked files (`git stash create`, so a tracked edit is in it and an untracked file is not), which
-also leaves out whatever `.gitattributes` export-ignores. Its git object id goes into the tree's `.e2e-revision` as
-`package=`, which binds the archive to the recorded revision. From this repository's root:
-
-```
-A=${TMPDIR:-/tmp}/hyva.package.tar; S=$(git stash create); git archive --format=tar "${S:-HEAD}" > "$A" && $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva.package.tar' < "$A" && echo "package=$(git hash-object "$A")" | $RIG_HOME/bin/rig ssh 'cat >> ~/it-recipes-pw/src/hyva/.e2e-revision'; rm -f "$A"
-```
-
-and from `bluefairy/module-recipes`' root (its package is the `Recipes/` directory):
-
-```
-A=${TMPDIR:-/tmp}/recipes.package.tar; S=$(git stash create); git archive --format=tar "${S:-HEAD}:Recipes" > "$A" && $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/tree.package.tar' < "$A" && echo "package=$(git hash-object "$A")" | $RIG_HOME/bin/rig ssh 'cat >> ~/it-recipes-pw/src/tree/.e2e-revision'; rm -f "$A"
-```
-
-Write `.e2e-revision` (above) first: these lines add to it. `setup` and `test` refuse an archive whose object id is
-not the recorded `package=`, or that has none, so a stale archive is refused even when the newer tree only adds files
-(which a file-by-file comparison alone would not see). `setup` also refuses an archive in which any file differs from
-the same file in the uploaded tree, installs the store from the two archives, and checks the store's copies are
-exactly them; every `test` records it again. A tree that
-is itself a git checkout needs no archive: the scripts make it there the same way.
+Nothing is run on a tree until the box has checked all of it: every listed file is hashed from the uploaded tree, and
+the git tree built from those hashes must be `tracked=`, so a file of another commit or another worktree (a test too),
+a missing file or a stale list is refused; and the archive's commit id (`git get-tar-commit-id`) must be `snapshot=`,
+so an archive left from an earlier upload is refused even when the newer tree only added files. `setup` also refuses
+an archive in which any file differs from the same file in the uploaded tree, installs the store from the two
+archives, and checks the store's copies are exactly them; every `test` records it again. Run `upload.sh` again
+whenever a checkout changes. A tree that is itself a git checkout needs none of this: the scripts make the archive
+there the same way.
 
 and:
 

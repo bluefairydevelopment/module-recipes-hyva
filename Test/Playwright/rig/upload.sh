@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# upload.sh <name> <shell command...> - put this checkout on the rig in ONE step (README section 1). Run it from
+# anywhere inside the checkout:
+#
+#   bash Test/Playwright/rig/upload.sh hyva $RIG_HOME/bin/rig ssh
+#
+# (bluefairy/module-recipes, the base module, is uploaded as "tree" with its own Recipes/Test/Playwright/rig/upload.sh.)
+# <shell command...> is given one argument, a shell command line, and the upload on its stdin; `bash -c` writes on
+# this machine instead. Under ${UPLOAD_DIR:-~/it-recipes-pw/src} on the other side it writes:
+#
+#   <name>/                the tracked files of ONE snapshot of this checkout (`git stash create`, so a tracked edit
+#                          is in it and an untracked file is not; HEAD when nothing is edited), Test/ included
+#   <name>/.e2e-revision   commit= (HEAD), snapshot=, tree= (HEAD's git tree), tracked= (the snapshot's git tree) and
+#                          a changed= line per edited file
+#   <name>.e2e-tracked     `git ls-tree -r` of the snapshot: the paths and modes the rig hashes the tree against
+#   <name>.package.tar     `git archive` of the snapshot (what a merchant installs); the archive carries the
+#                          snapshot's commit id, which the rig compares with snapshot=
+#
+# All four come from the same snapshot in the same run, so they cannot be of different commits or worktrees, and the
+# rig refuses any of them that is not (pw-lib.sh pw_verify_upload, pw_package_archive). Runs on the developer's
+# machine (git and tar only) or on the rig.
+set -euo pipefail
+PKG=
+name=${1:-}
+[ $# -ge 2 ] || { echo "usage: upload.sh <name> <shell command...>" >&2; exit 2; }
+shift
+case $name in '' | *[!A-Za-z0-9_-]*) echo "REFUSED: <name> is letters, digits, - and _ only" >&2; exit 2 ;; esac
+cd "$(git rev-parse --show-toplevel)"
+snap=$(git stash create)
+snap=${snap:-$(git rev-parse HEAD)}
+dir=${UPLOAD_DIR:-'~/it-recipes-pw/src'}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/$name"
+{
+    echo "commit=$(git rev-parse HEAD)"
+    echo "snapshot=$snap"
+    echo "tree=$(git rev-parse 'HEAD^{tree}')"
+    echo "tracked=$(git rev-parse "$snap^{tree}")"
+    git status --porcelain --untracked-files=no | sed 's/^/changed=/'
+} > "$tmp/$name/.e2e-revision"
+git -c core.quotePath=false ls-tree -r --full-tree "$snap" > "$tmp/$name.e2e-tracked"
+git archive --format=tar "$snap" ${PKG:+"$PKG"} > "$tmp/$name.package.tar"
+# The snapshot's files through a private index: the checkout's own index and working tree are not touched.
+GIT_INDEX_FILE=$tmp/index git read-tree "$snap"
+GIT_INDEX_FILE=$tmp/index git checkout-index -a --prefix="$tmp/$name/"
+rm -f "$tmp/index"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$tmp" -cf - "$name" "$name.e2e-tracked" "$name.package.tar" | "$@" "set -e
+mkdir -p $dir && cd $dir
+rm -rf '$name' '$name.e2e-tracked' '$name.package.tar' '.upload-$name'
+mkdir '.upload-$name' && tar -xf - -C '.upload-$name'
+mv '.upload-$name/$name' '.upload-$name/$name.e2e-tracked' '.upload-$name/$name.package.tar' . && rmdir '.upload-$name'
+echo \"uploaded \$(pwd)/$name: commit $(git rev-parse HEAD), snapshot $snap\""
