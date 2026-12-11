@@ -7,7 +7,7 @@ const { test, expect } = require('@playwright/test');
  * now rendered disabled, with :disabled bound to the component's addLocked (false), so Alpine enables them the moment
  * they work.
  *
- * Until then each also carries a title from the server, "Available once the page has loaded", which is its accessible
+ * Until then each also carries a title from the server, "Needs JavaScript; available once the page has loaded", which is its accessible
  * description too, and Alpine's :title binding (bound to null) removes it. A page where Alpine never starts therefore
  * says why the buttons are disabled, without a message that appears and then moves the form.
  *
@@ -16,7 +16,8 @@ const { test, expect } = require('@playwright/test');
  * runs in both modes (strict CSP loads Alpine's CSP build, plain the standard one; either is held).
  * Store: rig/hyva-serve.sh.
  */
-const HINT = 'Available once the page has loaded';
+// True in both windows the buttons are disabled in: before Alpine has run, and with JavaScript off.
+const HINT = 'Needs JavaScript; available once the page has loaded';
 test("the submission form's Add buttons are disabled until Alpine runs, then work", async ({ page }) => {
     /** @type {(value?: unknown) => void} */
     let release = () => {};
@@ -88,5 +89,10 @@ test.describe('with JavaScript off', () => {
         ]);
         await expect(notes.nth(0)).toBeVisible();
         await expect(notes.nth(1)).toBeVisible();
+        // The buttons' own reason is true here as well: they need JavaScript.
+        for (const button of [hyvaForm.locator('button[\\@click="addIngredient"]'), hyvaForm.locator('button[\\@click="addStep"]')]) {
+            await expect(button, 'JavaScript off').toBeDisabled();
+            await expect(button, 'JavaScript off: the reason').toHaveAttribute('title', HINT);
+        }
     });
 });
