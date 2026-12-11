@@ -49,8 +49,13 @@ not; `HEAD` when nothing is edited) and uploads, in one stream, everything the b
 
 Nothing is run on a tree until the box has checked all of it: every listed file is hashed from the uploaded tree, and
 the git tree built from those hashes must be `tracked=`, so a file of another commit or another worktree (a test too),
-a missing file or a stale list is refused; and the archive's commit id (`git get-tar-commit-id`) must be `snapshot=`,
-so an archive left from an earlier upload is refused even when the newer tree only added files. `setup` also refuses
+a missing file or a stale list is refused; a file in the tree that the list does not name (a spec added on the box) is
+refused too, `node_modules` and `.e2e-revision` excepted; and the archive's commit id (`git get-tar-commit-id`) must be
+`snapshot=`, so an archive left from an earlier upload is refused even when the newer tree only added files.
+`upload.sh` runs that check on the box as its last step and exits non-zero if it fails, and `test` runs it again
+before `npm ci`. `summary.txt` reports `Snapshot:` and `Tested tree:` (the snapshot's git tree). `UPLOAD_DIR`
+(default `it-recipes-pw/src`, under the box user's home) may hold only letters, digits, `.`, `_`, `/` and `-`.
+`setup` also refuses
 an archive in which any file differs from the same file in the uploaded tree, installs the store from the two
 archives, and checks the store's copies are exactly them; every `test` records it again. Run `upload.sh` again
 whenever a checkout changes. A tree that is itself a git checkout needs none of this: the scripts make the archive

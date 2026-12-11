@@ -6,7 +6,8 @@
 #
 # (bluefairy/module-recipes, the base module, is uploaded as "tree" with its own Recipes/Test/Playwright/rig/upload.sh.)
 # <shell command...> is given one argument, a shell command line, and the upload on its stdin; `bash -c` writes on
-# this machine instead. Under ${UPLOAD_DIR:-~/it-recipes-pw/src} on the other side it writes:
+# this machine instead. Under ${UPLOAD_DIR:-it-recipes-pw/src} (relative to the login directory on the other side, or
+# absolute; letters, digits, . _ / and - only) it writes:
 #
 #   <name>/                the tracked files of ONE snapshot of this checkout (`git stash create`, so a tracked edit
 #                          is in it and an untracked file is not; HEAD when nothing is edited), Test/ included
@@ -17,18 +18,22 @@
 #                          snapshot's commit id, which the rig compares with snapshot=
 #
 # All four come from the same snapshot in the same run, so they cannot be of different commits or worktrees, and the
-# rig refuses any of them that is not (pw-lib.sh pw_verify_upload, pw_package_archive). Runs on the developer's
-# machine (git and tar only) or on the rig.
+# rig refuses any of them that is not (pw-lib.sh pw_verify_upload, pw_package_archive). The last step on the other
+# side is pw_verify_upload itself, so an upload that does not hold exits non-zero. Runs on the developer's machine (git
+# and tar only) or on the rig.
 set -euo pipefail
 PKG=
+LIB=Test/Playwright/rig/pw-lib.sh
 name=${1:-}
 [ $# -ge 2 ] || { echo "usage: upload.sh <name> <shell command...>" >&2; exit 2; }
 shift
 case $name in '' | *[!A-Za-z0-9_-]*) echo "REFUSED: <name> is letters, digits, - and _ only" >&2; exit 2 ;; esac
+# A path, relative to the login directory on the other side or absolute: nothing the remote shell would expand.
+dir=${UPLOAD_DIR:-it-recipes-pw/src}
+case $dir in '' | *[!A-Za-z0-9._/-]*) echo "REFUSED: UPLOAD_DIR is letters, digits, . _ / and - only" >&2; exit 2 ;; esac
 cd "$(git rev-parse --show-toplevel)"
 snap=$(git stash create)
 snap=${snap:-$(git rev-parse HEAD)}
-dir=${UPLOAD_DIR:-'~/it-recipes-pw/src'}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/$name"
@@ -45,9 +50,16 @@ git archive --format=tar "$snap" ${PKG:+"$PKG"} > "$tmp/$name.package.tar"
 GIT_INDEX_FILE=$tmp/index git read-tree "$snap"
 GIT_INDEX_FILE=$tmp/index git checkout-index -a --prefix="$tmp/$name/"
 rm -f "$tmp/index"
+# On the other side: each step on its own line and stopped on failure, so nothing is removed anywhere but in the
+# upload directory; then the box checks the upload (pw_verify_upload) and the exit status says whether it holds.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$tmp" -cf - "$name" "$name.e2e-tracked" "$name.package.tar" | "$@" "set -e
-mkdir -p $dir && cd $dir
+mkdir -p '$dir' || exit 1
+cd '$dir' || exit 1
 rm -rf '$name' '$name.e2e-tracked' '$name.package.tar' '.upload-$name'
-mkdir '.upload-$name' && tar -xf - -C '.upload-$name'
-mv '.upload-$name/$name' '.upload-$name/$name.e2e-tracked' '.upload-$name/$name.package.tar' . && rmdir '.upload-$name'
-echo \"uploaded \$(pwd)/$name: commit $(git rev-parse HEAD), snapshot $snap\""
+mkdir '.upload-$name' || exit 1
+tar -xf - -C '.upload-$name' || exit 1
+mv '.upload-$name/$name' '.upload-$name/$name.e2e-tracked' '.upload-$name/$name.package.tar' . || exit 1
+rmdir '.upload-$name' || exit 1
+. '$name/$LIB' || exit 1
+pw_verify_upload \"\$PWD/$name\" || exit 1
+echo \"uploaded \$PWD/$name: commit $(git rev-parse HEAD), snapshot $snap\""
