@@ -1,1 +1,7 @@
 .phpunit.result.cache
+# Browser checks: dependencies and Playwright's own output. E2E run folders (Developer Handbook section 5) are kept
+# with the test results, never in git.
+/Test/Playwright/node_modules/
+/Test/Playwright/test-results/
+/Test/Playwright/playwright-report/
+/Test/Playwright/e2e-runs/

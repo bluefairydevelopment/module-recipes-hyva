@@ -12,6 +12,15 @@
 #   pw_db_user <db>                      the sandbox database <db> and its user: the password in
 #                                        ~/.config/bluefairy/db-<db>.pass (0600, 32 hex digits), the SQL on stdin
 #                                        (a command line is visible in ps to every user).
+#   pw_e2e_begin <repo-tree>             the run folder (Developer Handbook section 5): sets E2E_RUN_DIR (when unset)
+#                                        to $PW_ROOT/e2e-runs/<UTC stamp>-<sha7>, creates it, records it in
+#                                        $PW_ROOT/e2e-runs/LATEST, and notes the commit, tree and start time. The
+#                                        commit comes from git when <repo-tree> is a checkout, else from the
+#                                        .e2e-revision file the README's upload step writes beside the tree.
+#   pw_e2e_end <rc> <theme> <theme text> <store dir> <php> <tested text> <command text>
+#                                        after the run: screenshots/ and the totals (run-folder.js), summary.txt
+#                                        with <rc> - the suite's own exit status, which the caller reads with
+#                                        `rc=$?` straight after Playwright, never through a pipe - and log.txt shown
 #   PW_RSYNC_EXCLUDES                    what a copy of /var/www/m<v> never takes: generated/, var/, pub/static,
 #                                        pub/media (the store under test needs none of the served catalogue's
 #                                        images), integration tmp, and the served install's secrets - app/etc/env.php
@@ -65,4 +74,72 @@ GRANT ALL ON $db.* TO '$db'@'localhost';
 FLUSH PRIVILEGES;
 SQL
     echo "sandbox database $db, password file $f"
+}
+
+pw_e2e_begin() {
+    local repo=$1 root=${PW_ROOT:-$HOME/it-recipes-pw} stamp
+    E2E_COMMIT=unknown; E2E_TREE=unknown; E2E_WORKTREE="unknown (no git checkout and no .e2e-revision beside the tree)"
+    if git -C "$repo" rev-parse --verify -q HEAD > /dev/null 2>&1; then
+        E2E_COMMIT=$(git -C "$repo" rev-parse HEAD)
+        E2E_TREE=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+        E2E_WORKTREE=$(git -C "$repo" status --porcelain | sed 's/^/  /')
+    elif [ -f "$repo/.e2e-revision" ]; then
+        E2E_COMMIT=$(sed -n 's/^commit=//p' "$repo/.e2e-revision")
+        E2E_TREE=$(sed -n 's/^tree=//p' "$repo/.e2e-revision")
+        E2E_WORKTREE=$(sed -n 's/^changed=/  /p' "$repo/.e2e-revision")
+    fi
+    [ -n "$E2E_WORKTREE" ] || E2E_WORKTREE="clean (the tree is exactly the commit)"
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    E2E_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    E2E_RUN_DIR=${E2E_RUN_DIR:-$root/e2e-runs/$stamp-${E2E_COMMIT:0:7}}
+    if [ -e "$E2E_RUN_DIR" ] && [ -n "$(ls -A "$E2E_RUN_DIR")" ]; then
+        echo "REFUSED: run folder $E2E_RUN_DIR exists and is not empty" >&2
+        return 2
+    fi
+    mkdir -p "$E2E_RUN_DIR" || return 1
+    mkdir -p "$root/e2e-runs" && printf '%s\n' "$E2E_RUN_DIR" > "$root/e2e-runs/LATEST"
+    export E2E_RUN_DIR
+    echo "run folder: $E2E_RUN_DIR (log in log.txt; shown when the suite ends)"
+}
+
+pw_e2e_end() {
+    local rc=$1 theme=$2 theme_text=$3 store=$4 php=$5 tested=$6 command=$7 here totals trc ver edition phpv pwv
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    totals=$(node "$here/run-folder.js" "$E2E_RUN_DIR" "$theme" 2>&1); trc=$?
+    ver=$(cd "$store" && $php bin/magento --version 2>/dev/null)
+    edition=$(python3 -c 'import json,sys;r=json.load(open(sys.argv[1])).get("require",{});print("Adobe Commerce" if "magento/product-enterprise-edition" in r else "Magento Open Source" if "magento/product-community-edition" in r else "unknown")' "$store/composer.json" 2>/dev/null)
+    phpv=$($php -r 'echo PHP_VERSION;' 2>/dev/null)
+    pwv=$(npx --no-install playwright --version 2>/dev/null)
+    t() { printf '%s\n' "$totals" | sed -n "s/^$1=//p"; }
+    {
+        echo "Run folder:    $E2E_RUN_DIR"
+        echo "Command:       $command"
+        echo "Repository:    ${E2E_REPO_NAME:-unknown}"
+        echo "Commit:        $E2E_COMMIT"
+        echo "Git tree:      $E2E_TREE"
+        echo "Working tree against the commit:"
+        printf '%s\n' "$E2E_WORKTREE" | sed 's/^/  /'
+        echo "Tested:        $tested"
+        echo "Install:       $ver, $edition, PHP $phpv ($store)"
+        echo "Theme / view:  $theme_text"
+        echo "Runner:        $pwv, node $(node --version), chromium"
+        echo "Started (UTC): $E2E_STARTED"
+        echo "Finished (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "Exit status:   $rc (Playwright's own, read with rc=\$? straight after it, no pipe)"
+        if [ "$trc" = 0 ]; then
+            echo "Totals:        $(t passed) passed, $(t failed) failed, $(t flaky) flaky, $(t skipped) skipped, of $(t total) tests"
+            echo "Screenshots:   $(t screenshots) in screenshots/"
+            printf '%s\n' "$totals" | sed -n 's/^failed_test=/Failed:        /p'
+        else
+            echo "Totals:        NONE - report/results.json is missing, unreadable or empty (run-folder.js rc=$trc):"
+            printf '%s\n' "$totals" | sed 's/^/  /'
+        fi
+        echo "Verdict:       $([ "$rc" = 0 ] && [ "$trc" = 0 ] && [ "$(t failed)" = 0 ] && echo GREEN || echo RED)"
+    } > "$E2E_RUN_DIR/summary.txt"
+    # Playwright's own working folder: the screenshots are in screenshots/ and the HTML report holds its copies of
+    # every attachment, so the run folder keeps only what the handbook lists.
+    rm -rf "$E2E_RUN_DIR/test-results"
+    cat "$E2E_RUN_DIR/log.txt"
+    echo "----- $E2E_RUN_DIR/summary.txt"
+    cat "$E2E_RUN_DIR/summary.txt"
 }

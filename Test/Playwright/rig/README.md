@@ -33,7 +33,15 @@ From the root of each repository:
 git ls-files -z | tar --no-xattrs --null -T - -czf - | $RIG_HOME/bin/rig ssh 'rm -rf ~/it-recipes-pw/src/hyva && mkdir -p ~/it-recipes-pw/src/hyva && tar -xzf - -C ~/it-recipes-pw/src/hyva'
 ```
 
-and the same from `bluefairy/module-recipes` into `~/it-recipes-pw/src/tree`. Then:
+and the same from `bluefairy/module-recipes` into `~/it-recipes-pw/src/tree`. Then, from each repository's root again,
+record which commit each uploaded tree is (the trees on the box are not git checkouts, and each run's `summary.txt`
+reports it), giving `src/hyva` or `src/tree`:
+
+```
+{ echo "commit=$(git rev-parse HEAD)"; echo "tree=$(git rev-parse 'HEAD^{tree}')"; git status --porcelain | sed 's/^/changed=/'; } | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva/.e2e-revision'
+```
+
+and:
 
 ```
 $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/rig-lib.sh' < $RIG_HOME/infra/aws/rig-lib.sh
@@ -44,16 +52,36 @@ $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/rig-lib.sh' < $RIG_HOME/infra/aws/r
 ```
 $RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh setup 249 $S/tree $S/hyva'
 $RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh start 249'
-$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh test 249 $S/hyva strict'
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; E2E_BASE_TREE=$S/tree bash $S/hyva/Test/Playwright/rig/hyva-serve.sh test 249 $S/hyva strict'
 $RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh mode 249 plain'
-$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh test 249 $S/hyva plain'
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; E2E_BASE_TREE=$S/tree bash $S/hyva/Test/Playwright/rig/hyva-serve.sh test 249 $S/hyva plain'
 ```
 
 `setup` leaves the store in `strict` mode. To see the check fail first, upload a tree of a release from before the
 strict-CSP fix (1.4.0) as `~/it-recipes-pw/src/hyva-old`, `setup` with it and `RECIPES_HYVA_VERSION=<its version>`,
 and run the strict check: it must fail on CSP violations or Alpine warnings.
 
-## 3. Stop and remove
+## 3. The run folders, copied back before the rig is stopped
+
+Every `test` writes a run folder (Developer Handbook section 5, "Where E2E results and screenshots go") on the box,
+at `$E2E_RUN_DIR` if you set it, else `~/it-recipes-pw/e2e-runs/<UTC stamp>-<sha7>/`; the last one's path is in
+`~/it-recipes-pw/e2e-runs/LATEST`. One run is one mode, so strict and plain make two folders. Each holds:
+
+| | |
+| :--- | :--- |
+| `summary.txt` | the command, commit and git tree, what was tested (the source trees, and says so), the install (Magento version, edition, PHP), the mode with the store view's theme and CSP rows, UTC start and finish, **Playwright's own exit status**, and passed, failed, flaky and skipped out of the total |
+| `log.txt` | the full console output |
+| `report/` | the HTML report (`open: 'never'`) and `results.json` |
+| `screenshots/` | one per test (`screenshot: 'on'`, so a passing run has them too), named `<spec>-<step>-<theme>.png` (`hyva-strict` or `hyva-permissive`) by `run-folder.js` |
+
+The exit status is read with `rc=$?` straight after Playwright, whose output goes to `log.txt`; `test` exits with it.
+After each `test`, copy its folder to the Mac **before** stopping the rig (on the Mac):
+
+```
+RUN=$($RIG_HOME/bin/rig ssh 'cat ~/it-recipes-pw/e2e-runs/LATEST') && D=~/Sites/.worktrees/e2e-runs/recipes-hyva/$(basename "$RUN") && mkdir -p "$D" && $RIG_HOME/bin/rig ssh "tar -C '$RUN' -czf - ." | tar -xzf - -C "$D" && cat "$D/summary.txt"
+```
+
+## 4. Stop and remove
 
 ```
 $RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh drop 249'

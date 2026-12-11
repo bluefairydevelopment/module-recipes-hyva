@@ -16,7 +16,11 @@
 #                                          Hyva/default and no CSP rows
 #   hyva-serve.sh start|stop <v>           php -S on 127.0.0.1:5<v> (loopback only)
 #   hyva-serve.sh test <v> <hyva-tree> strict|plain [playwright args]
-#                                          npm ci and run ../specs against the store in that mode, under the box lock
+#                                          npm ci and run ../specs against the store in that mode, under the box lock,
+#                                          into a run folder (Developer Handbook section 5): $E2E_RUN_DIR, else
+#                                          $PW_ROOT/e2e-runs/<UTC stamp>-<sha7> (path in $PW_ROOT/e2e-runs/LATEST) with
+#                                          summary.txt, log.txt, report/ (HTML + results.json) and screenshots/;
+#                                          E2E_BASE_TREE=<base-tree> also records the base module's tree
 #   hyva-serve.sh drop <v>                 stop, drop the database pwh<v>, its user and its OpenSearch indices,
 #                                          remove the copy
 #
@@ -245,7 +249,33 @@ test)
     PW_INSTALL=m$v pw_lock "recipes hyva playwright $MODE | m$v" 1800 || exit $?
     cd "$HYVA/Test/Playwright" || exit 1
     npm ci --no-audit --no-fund > /dev/null || exit 1
-    BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE" npx playwright test "$@"
+    pw_e2e_begin "$HYVA" || exit $?
+    # What the store view "default" really is, from the store's database: its theme and its CSP rows.
+    theme=$(sudo mariadb -N "$DB" <<< "SELECT t.theme_path FROM theme t JOIN core_config_data c ON c.value = t.theme_id
+        WHERE c.path = 'design/theme/theme_id' AND c.scope = 'stores'
+        AND c.scope_id = (SELECT store_id FROM store WHERE code = 'default')")
+    csp=$(sudo mariadb -N "$DB" <<< "SELECT CONCAT(path, '=', value) FROM core_config_data WHERE path LIKE 'csp/%'
+        ORDER BY path" | tr '\n' ' ')
+    if [ "$MODE" = strict ]; then label=hyva-strict; name="Hyva strict CSP"; else label=hyva-permissive; name="Hyva permissive (no CSP)"; fi
+    # The store's installed copies against the trees (Test/Playwright left out: the specs run from the tree).
+    same() { diff -rq -x .git -x node_modules -x Playwright "$1" "$2" > /dev/null && echo "identical to the store's vendor copy" \
+        || echo "WARNING: DIFFERS from the store's vendor copy (setup was run from another tree)"; }
+    tested="the source tree $HYVA (bluefairy/module-recipes-hyva $HVER), NOT a zip: $(same "$HYVA" "$C/vendor/bluefairy/module-recipes-hyva")"
+    if [ -n "${E2E_BASE_TREE:-}" ]; then
+        base_rev=$(sed -n 's/^commit=//p' "$E2E_BASE_TREE/.e2e-revision" 2>/dev/null)
+        tested="$tested; bluefairy/module-recipes $VER from the source tree $E2E_BASE_TREE/Recipes at ${base_rev:-an unrecorded commit}: $(same "$E2E_BASE_TREE/Recipes" "$C/vendor/bluefairy/module-recipes")"
+    else
+        tested="$tested; bluefairy/module-recipes: the copy placed at setup (set E2E_BASE_TREE to record its tree)"
+    fi
+    # The suite's exit status is read with rc=$? straight after Playwright: its output goes to log.txt, not through
+    # a pipe (a pipeline's status is the last command's).
+    BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE" npx playwright test "$@" > "$E2E_RUN_DIR/log.txt" 2>&1
+    rc=$?
+    E2E_REPO_NAME="module-recipes-hyva (bluefairy/module-recipes-hyva $HVER)" pw_e2e_end "$rc" "$label" \
+        "$name: ${theme:-unknown} on store view default, CSP rows: ${csp:-none}; m$v copy, developer mode" \
+        "$C" "$P" "$tested" \
+        "hyva-serve.sh test $v $HYVA $MODE${*:+ $*}  ->  npx playwright test${*:+ $*} (in $HYVA/Test/Playwright, PW_ROOT=$ROOT)"
+    exit "$rc"
     ;;
 drop)
     pkill -f -- "-S 127.0.0.1:$PORT"

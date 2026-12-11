@@ -1,4 +1,5 @@
 // @ts-check
+const path = require('path');
 const { defineConfig } = require('@playwright/test');
 
 /**
@@ -17,17 +18,36 @@ if (!['strict', 'plain'].includes(process.env.RECIPES_CSP_MODE)) {
     throw new Error('RECIPES_CSP_MODE must be strict or plain');
 }
 
+/*
+ * The run folder (Developer Handbook section 5, "Where E2E results and screenshots go"): everything a run leaves
+ * goes under E2E_RUN_DIR, which rig/hyva-serve.sh test sets to <UTC stamp>-<sha7> under $PW_ROOT/e2e-runs and
+ * which the README copies back to the Mac before the rig is stopped. It holds report/ (the HTML report and
+ * report/results.json), screenshots/ (rig/run-folder.js names them <spec>-<step>-<theme>.png), summary.txt and
+ * log.txt. Run without E2E_RUN_DIR, Playwright writes a stamped folder under ./e2e-runs (git-ignored).
+ */
+const runDir = path.resolve(
+    process.env.E2E_RUN_DIR || path.join(__dirname, 'e2e-runs', new Date().toISOString().replace(/[-:]|\.\d+/g, ''))
+);
+
 module.exports = defineConfig({
     testDir: './specs',
+    outputDir: path.join(runDir, 'test-results'),
     workers: 1,
     fullyParallel: false,
     retries: 0,
     timeout: 300_000,
     expect: { timeout: 30_000 },
-    reporter: [['list']],
+    // html BEFORE json: the HTML reporter empties its folder when the run ends, and reporters end in this order,
+    // so a results.json written first into report/ would be deleted.
+    reporter: [
+        ['list'],
+        ['html', { outputFolder: path.join(runDir, 'report'), open: 'never' }],
+        ['json', { outputFile: path.join(runDir, 'report', 'results.json') }]
+    ],
     use: {
         baseURL: process.env.BFD_HYVA_CSP_BASE_URL,
-        screenshot: 'only-on-failure',
+        // 'on', so a passing run has pictures too (one per test, at its end).
+        screenshot: 'on',
         trace: 'retain-on-failure',
         actionTimeout: 60_000,
         navigationTimeout: 180_000
