@@ -1,0 +1,53 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+
+/**
+ * The submission form's "Add Ingredient" and "Add Step" buttons do their work in Alpine (@click="addIngredient",
+ * @click="addStep"). Until Alpine has evaluated the component, a click on them did nothing and said nothing. They are
+ * now rendered disabled, with :disabled bound to the component's addLocked (false), so Alpine enables them the moment
+ * they work.
+ *
+ * This holds the request for Alpine itself, so the page is exactly in that window, and requires both buttons to be
+ * disabled there; then lets Alpine through and requires them enabled and adding rows. It runs in both modes (strict
+ * CSP loads Alpine's CSP build, plain the standard one; either is held). Store: rig/hyva-serve.sh.
+ */
+test("the submission form's Add buttons are disabled until Alpine runs, then work", async ({ page }) => {
+    /** @type {(value?: unknown) => void} */
+    let release = () => {};
+    const released = new Promise((resolve) => {
+        release = resolve;
+    });
+    const held = [];
+    await page.route(
+        (url) => /alpine[^/]*\.js$/i.test(url.pathname),
+        async (route) => {
+            held.push(route.request().url());
+            await released;
+            await route.continue();
+        }
+    );
+
+    const response = await page.goto('/recipes/index/submit/', { waitUntil: 'domcontentloaded' });
+    expect(response?.status(), 'submission form: HTTP status').toBe(200);
+    const addIngredient = page.locator('button[\\@click="addIngredient"]');
+    const addStep = page.locator('button[\\@click="addStep"]');
+    await expect(addIngredient).toBeVisible();
+    await expect
+        .poll(() => held.length, { message: 'the page asked for Alpine and the request is being held' })
+        .toBeGreaterThan(0);
+
+    await expect(addIngredient, 'before Alpine has run').toBeDisabled();
+    await expect(addStep, 'before Alpine has run').toBeDisabled();
+
+    release();
+    await expect(addIngredient, 'once Alpine has run').toBeEnabled();
+    await expect(addStep, 'once Alpine has run').toBeEnabled();
+    const ingredients = page.locator('input[aria-label="Ingredient name"]');
+    const before = await ingredients.count();
+    await addIngredient.click();
+    await expect(ingredients).toHaveCount(before + 1);
+    const steps = page.locator('textarea[aria-label="Step description"]');
+    const stepsBefore = await steps.count();
+    await addStep.click();
+    await expect(steps).toHaveCount(stepsBefore + 1);
+});
