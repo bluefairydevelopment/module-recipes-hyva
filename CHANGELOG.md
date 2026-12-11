@@ -4,7 +4,12 @@
 
 **Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as
 an ordinary form where Alpine has not run, and only the core's 1.4.0 review controller answers such
-a post by returning the shopper to the recipe; 1.3 answers it with JSON. Update the core first.
+a post by returning the shopper to the recipe; 1.3 answers it with JSON. Update both packages in
+one command, then run `setup:upgrade` as usual:
+
+```bash
+composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
+```
 
 ### Fixed — the templates now work on a storefront with Content Security Policy enforced
 
@@ -28,7 +33,7 @@ and fixing one without the other would have fixed nothing:
   `<expression> = __placeholder`, an assignment its evaluator cannot resolve, so every bound
   control was inert under CSP while looking entirely normal — including the recipe-submission
   repeater, which would then have posted `[]`. Controls now bind `:value` and name a setter on
-  `@input`/`@change`, which is what Hyvä's own CSP theme does in all 320 of its templates.
+  `@input`/`@change`, which is what Hyvä's own CSP theme does in its templates.
 - **Anything hidden by default now carries `x-cloak`.** `x-show` only hides once Alpine has
   evaluated it, so on a page where Alpine never ran the loading spinners and success ticks were
   all visible at once.
@@ -48,8 +53,8 @@ the element, and the inert flags are released in `destroy()`, which both builds 
 
 - **The submission form's "Add Ingredient" and "Add Step" buttons wait for Alpine.** Until Alpine
   had run, a click on either did nothing and said nothing; they are now shown disabled until they
-  work, with the title "Available once the page has loaded" (also read out by screen readers),
-  which goes when they start to work. With JavaScript turned off the form says that adding
+  work, with the title "Needs JavaScript; available once the page has loaded" (also available to
+  screen readers browsing the page), which goes when they start to work. With JavaScript turned off the form says that adding
   ingredients and steps needs it.
 - **The "Write a Review" form is a real `<form method="post">` carrying the form key.** The whole
   UI was inside `<template x-if>`, which renders nothing until Alpine clones it, and there was no
