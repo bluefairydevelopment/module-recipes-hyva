@@ -27,7 +27,9 @@ test("the submission form's Add buttons are disabled until Alpine runs, then wor
         }
     );
 
-    const response = await page.goto('/recipes/index/submit/', { waitUntil: 'domcontentloaded' });
+    // Not 'domcontentloaded': Alpine is a deferred script, and deferred scripts run BEFORE that event, so holding
+    // Alpine holds it too. The page is parsed all the same; the button below is waited for on its own.
+    const response = await page.goto('/recipes/index/submit/', { waitUntil: 'commit' });
     expect(response?.status(), 'submission form: HTTP status').toBe(200);
     const addIngredient = page.locator('button[\\@click="addIngredient"]');
     const addStep = page.locator('button[\\@click="addStep"]');
