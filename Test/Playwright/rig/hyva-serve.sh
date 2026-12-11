@@ -21,8 +21,13 @@
 #                                          $PW_ROOT/e2e-runs/<UTC stamp>-<sha7> (path in $PW_ROOT/e2e-runs/LATEST) with
 #                                          summary.txt, log.txt, report/ (HTML + results.json) and screenshots/;
 #                                          E2E_BASE_TREE=<base-tree> also records the base module's tree
-#   hyva-serve.sh drop <v>                 stop, drop the database pwh<v>, its user and its OpenSearch indices,
-#                                          remove the copy
+#   hyva-serve.sh check-csp <v>            check the uploaded csp-page-cache tarball against its pinned commit and
+#                                          tar sha256, and nothing else
+#   hyva-serve.sh drop <v>                 under the box lock, stop; drop the database pwh<v>, its user and its
+#                                          OpenSearch indices (PW_OPENSEARCH, default http://127.0.0.1:9200), both
+#                                          password files, the copy, the extracted csp-page-cache and the scratch
+#                                          pw_drop_scratch lists (ms-playwright among it); exit 1 naming whatever it
+#                                          could not remove. Keeps e2e-runs/, src/ and rig-lib.sh
 #
 # <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
 # taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
@@ -32,7 +37,7 @@ set -u
 cmd=${1:-}; v=${2:-}
 usage() {
     echo "usage: hyva-serve.sh setup <249|248> <base-tree> <hyva-tree> | mode <249|248> strict|plain" >&2
-    echo "       hyva-serve.sh test <249|248> <hyva-tree> strict|plain | start|stop|drop <249|248>" >&2
+    echo "       hyva-serve.sh test <249|248> <hyva-tree> strict|plain | start|stop|check-csp|drop <249|248>" >&2
     exit 2
 }
 case "$v" in 249|248) ;; *) usage ;; esac
@@ -136,19 +141,36 @@ tailwind() {  # both themes, so `mode` can switch without a rebuild
 # It is not on Private Packagist and the box has no GitHub credentials, so it comes from its GitHub repository as a
 # tarball of a PINNED commit (the package has no tagged release), fetched on the Mac and uploaded beside the trees
 # (README.md, section 1). The commit is read back out of the tarball itself (git get-tar-commit-id: GitHub builds
-# tarballs with git archive, which records it) and must be CSP_PAGE_CACHE_REF; then it is installed through a path
-# repository, like the two Recipes packages, and recorded in each run's summary.txt.
+# tarballs with git archive, which records it) and must be CSP_PAGE_CACHE_REF. The commit id is only a header, so
+# the CONTENT is pinned too: the sha256 of the uncompressed tar (git archive's tar is fixed for a commit; GitHub's gzip
+# layer is not promised to be). Then it is installed through a path repository, like the two Recipes packages, and
+# recorded in each run's summary.txt. `check-csp <v>` runs the two checks alone. To move the pin, change both values
+# together, after reading the new commit's diff.
 CSP_PAGE_CACHE_REF=${CSP_PAGE_CACHE_REF:-dd75784d343828dfd4a565fa895ca0ba570b4006}
+CSP_PAGE_CACHE_TAR_SHA256=${CSP_PAGE_CACHE_TAR_SHA256:-59305ef32ac07b8036b315df068518e2d8625bdaca19b40adf24160a6f0d2819}
 CSP_PAGE_CACHE_TARBALL=${CSP_PAGE_CACHE_TARBALL:-$ROOT/src/csp-page-cache.tar.gz}
 CSP_SRC=$ROOT/csp-page-cache-m$v
 
-csp_page_cache() {
-    local got
+# csp_page_cache_verify: the uploaded tarball is the pinned commit, byte for byte. Prints why when it is not.
+csp_page_cache_verify() {
+    local got sum
     [[ "$CSP_PAGE_CACHE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "CSP_PAGE_CACHE_REF must be a full commit sha" >&2; return 1; }
     [ -f "$CSP_PAGE_CACHE_TARBALL" ] || { echo "no $CSP_PAGE_CACHE_TARBALL: upload it first (README.md, section 1)" >&2; return 1; }
-    got=$(gzip -dc "$CSP_PAGE_CACHE_TARBALL" | git get-tar-commit-id)
+    # || got= : a file that is not a git archive makes get-tar-commit-id fail, and under setup's set -e that would end
+    # the script before the refusal below could say why.
+    got=$(gzip -dc "$CSP_PAGE_CACHE_TARBALL" | git get-tar-commit-id) || got=
     [ "$got" = "$CSP_PAGE_CACHE_REF" ] \
-        || { echo "$CSP_PAGE_CACHE_TARBALL is commit ${got:-unknown}, not $CSP_PAGE_CACHE_REF" >&2; return 1; }
+        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL is commit ${got:-unknown (no git archive commit id)}, not $CSP_PAGE_CACHE_REF" >&2; return 1; }
+    sum=$(gzip -dc "$CSP_PAGE_CACHE_TARBALL" | sha256sum | cut -d' ' -f1) || sum=
+    [ "$sum" = "$CSP_PAGE_CACHE_TAR_SHA256" ] \
+        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL carries commit $got but its content is sha256 ${sum:-unknown}, not the pinned $CSP_PAGE_CACHE_TAR_SHA256" >&2; return 1; }
+    echo "csp-page-cache tarball: commit $got, tar sha256 $sum (both as pinned)"
+}
+
+csp_page_cache() {
+    local got
+    csp_page_cache_verify || return 1
+    got=$CSP_PAGE_CACHE_REF
     rm -rf "$CSP_SRC" && mkdir -p "$CSP_SRC" || return 1
     tar -xzf "$CSP_PAGE_CACHE_TARBALL" -C "$CSP_SRC" --strip-components=1 || return 1
     echo "$got" > "$CSP_SRC.commit"
@@ -164,7 +186,7 @@ csp_page_cache_installed() {
     local commit
     commit=$(cat "$CSP_SRC.commit" 2>/dev/null) || { echo "not installed by this script"; return 0; }
     if diff -rq "$CSP_SRC" "$C/vendor/bluefairy/module-csp-page-cache" > /dev/null 2>&1; then
-        echo "1.0.0 from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit (tarball commit id checked), identical to the store's vendor copy"
+        echo "1.0.0 from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit (tarball commit id and tar sha256 $CSP_PAGE_CACHE_TAR_SHA256 checked), identical to the store's vendor copy"
     else
         echo "WARNING: the store's vendor copy DIFFERS from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit"
     fi
@@ -206,7 +228,7 @@ setup)
     grep -q "BlueFairy_RecipesHyva" "$HYVA/registration.php" 2>/dev/null || { echo "$HYVA is not a module-recipes-hyva tree" >&2; usage; }
     PW_INSTALL=m$v pw_lock "recipes hyva-serve setup | m$v" 3600 || exit $?
     set -e
-    pkill -f -- "-S 127.0.0.1:$PORT" || true
+    pw_stop_server "$PORT"
     mkdir -p "$C"
     rsync -a --delete "${PW_RSYNC_EXCLUDES[@]}" "/var/www/m$v/" "$C/"
     mkdir -p "$C/generated" "$C/var/log" "$C/pub/static" "$C/pub/media"
@@ -266,7 +288,7 @@ start)
     curl -s -o /dev/null -w "recipes %{http_code}\n" --max-time 300 "http://127.0.0.1:$PORT/recipes"
     ;;
 stop)
-    pkill -f -- "-S 127.0.0.1:$PORT"; echo stopped
+    pw_stop_server "$PORT"; echo stopped
     ;;
 test)
     HYVA=${3:-}; MODE=${4:-}
@@ -306,17 +328,34 @@ test)
     E2E_REPO_NAME="module-recipes-hyva (bluefairy/module-recipes-hyva $HVER)" pw_e2e_end "$rc" "$label" \
         "$name: ${theme:-unknown} on store view default, CSP rows: ${csp:-none}; m$v copy, developer mode" \
         "$C" "$P" "$tested" \
-        "hyva-serve.sh test $v $HYVA $MODE${*:+ $*}  ->  npx playwright test${*:+ $*} (in $HYVA/Test/Playwright, PW_ROOT=$ROOT)"
+        "hyva-serve.sh test $v $HYVA $MODE${*:+ $*}  ->  npx playwright test${*:+ $*} (in $HYVA/Test/Playwright, PW_ROOT=$ROOT)" \
+        || { [ "$rc" = 0 ] && rc=1; }
+    # Playwright's status, or 1 when it said 0 but the verdict is RED (no results.json, nothing counted).
     exit "$rc"
     ;;
+check-csp)
+    # The uploaded csp-page-cache tarball against the pins, without building anything (setup runs the same checks).
+    set -e
+    csp_page_cache_verify
+    ;;
 drop)
-    pkill -f -- "-S 127.0.0.1:$PORT"
+    # The lock FIRST: another command holding it may be using this store.
     PW_INSTALL=m$v pw_lock "recipes hyva-serve drop | m$v" 600 || exit $?
-    sudo mariadb <<< "DROP DATABASE IF EXISTS $DB; DROP USER IF EXISTS '$DB'@'localhost';"
-    curl -s -X DELETE "http://127.0.0.1:9200/${DB}*" > /dev/null
-    rm -rf "${C:?}" "${CSP_SRC:?}" "$CSP_SRC.commit"
-    rm -f "${CONF:?}/db-${DB:?}.pass" "${CONF:?}/${DB:?}-admin.pass"
-    echo "dropped $C and $DB"
+    pw_stop_server "$PORT"
+    # Everything setup and test made: the database, its user, its OpenSearch indices (pwh<v>_), both password files,
+    # the copy, the extracted csp-page-cache and pw_drop_scratch's list. Each step's status is read; a drop that could
+    # not remove something says so and exits non-zero.
+    failed=
+    sudo mariadb <<< "DROP DATABASE IF EXISTS $DB; DROP USER IF EXISTS '$DB'@'localhost';" || failed="$failed database-and-user"
+    curl -sf -X DELETE "${PW_OPENSEARCH:-http://127.0.0.1:9200}/${DB}_*" > /dev/null || failed="$failed opensearch-indices"
+    rm -rf "${C:?}" "${CSP_SRC:?}" "$CSP_SRC.commit" || failed="$failed copy"
+    rm -f "${CONF:?}/db-${DB:?}.pass" "${CONF:?}/${DB:?}-admin.pass" || failed="$failed password-files"
+    pw_drop_scratch
+    if [ -n "$failed" ]; then
+        echo "drop INCOMPLETE for $DB, could not remove:$failed" >&2
+        exit 1
+    fi
+    echo "dropped $C, database and user $DB, its indices, password files and scratch; kept $ROOT/e2e-runs, $ROOT/src and $ROOT/rig-lib.sh"
     ;;
 *)
     usage

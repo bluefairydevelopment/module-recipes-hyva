@@ -26,11 +26,16 @@ if (!['strict', 'plain'].includes(process.env.RECIPES_CSP_MODE)) {
  * log.txt. Run without E2E_RUN_DIR, Playwright writes a stamped folder under ./e2e-runs (git-ignored).
  */
 const runDir = path.resolve(
-    process.env.E2E_RUN_DIR || path.join(__dirname, 'e2e-runs', new Date().toISOString().replace(/[-:]|\.\d+/g, ''))
+    process.env.E2E_RUN_DIR || path.join(__dirname, 'e2e-runs', new Date().toISOString().replace(/[-:.]/g, ''))
 );
+// Every worker loads this file again, a moment later: without this its stamp would differ and its test-results land in
+// another folder. Workers inherit the runner's environment, so they all take this one.
+process.env.E2E_RUN_DIR = runDir;
 
 module.exports = defineConfig({
     testDir: './specs',
+    // In the runner process, before any worker: marks the run folder the RUNNER chose (specs/99 checks its worker's).
+    globalSetup: './rig/run-folder-setup.js',
     outputDir: path.join(runDir, 'test-results'),
     workers: 1,
     fullyParallel: false,

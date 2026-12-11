@@ -77,12 +77,21 @@ SQL
 }
 
 pw_e2e_begin() {
-    local repo=$1 root=${PW_ROOT:-$HOME/it-recipes-pw} stamp
+    local repo=$1 root=${PW_ROOT:-$HOME/it-recipes-pw} stamp top
     E2E_COMMIT=unknown; E2E_TREE=unknown; E2E_WORKTREE="unknown (no git checkout and no .e2e-revision beside the tree)"
-    if git -C "$repo" rev-parse --verify -q HEAD > /dev/null 2>&1; then
+    top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || top=
+    if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$repo" && pwd -P)" ]; then
+        # Inside SOMEONE ELSE's checkout (an uploaded tree under a git working copy): its HEAD is not this tree's
+        # commit, and recording it would name the wrong code.
+        echo "REFUSED: $repo is inside the git checkout $top but is not its top; record the tree with .e2e-revision" \
+            "outside any checkout (README section 1)" >&2
+        return 2
+    fi
+    if [ -n "$top" ] && git -C "$repo" rev-parse --verify -q HEAD > /dev/null 2>&1; then
         E2E_COMMIT=$(git -C "$repo" rev-parse HEAD)
         E2E_TREE=$(git -C "$repo" rev-parse 'HEAD^{tree}')
-        E2E_WORKTREE=$(git -C "$repo" status --porcelain | sed 's/^/  /')
+        # Tracked files only: an untracked file is not part of the module (the archive and the store never see it).
+        E2E_WORKTREE=$(git -C "$repo" status --porcelain --untracked-files=no | sed 's/^/  /')
     elif [ -f "$repo/.e2e-revision" ]; then
         E2E_COMMIT=$(sed -n 's/^commit=//p' "$repo/.e2e-revision")
         E2E_TREE=$(sed -n 's/^tree=//p' "$repo/.e2e-revision")
@@ -103,7 +112,7 @@ pw_e2e_begin() {
 }
 
 pw_e2e_end() {
-    local rc=$1 theme=$2 theme_text=$3 store=$4 php=$5 tested=$6 command=$7 here totals trc ver edition phpv pwv
+    local rc=$1 theme=$2 theme_text=$3 store=$4 php=$5 tested=$6 command=$7 here totals trc ver edition phpv pwv verdict
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
     totals=$(node "$here/run-folder.js" "$E2E_RUN_DIR" "$theme" 2>&1); trc=$?
     ver=$(cd "$store" && $php bin/magento --version 2>/dev/null)
@@ -111,6 +120,8 @@ pw_e2e_end() {
     phpv=$($php -r 'echo PHP_VERSION;' 2>/dev/null)
     pwv=$(npx --no-install playwright --version 2>/dev/null)
     t() { printf '%s\n' "$totals" | sed -n "s/^$1=//p"; }
+    verdict=RED
+    [ "$rc" = 0 ] && [ "$trc" = 0 ] && [ "$(t failed)" = 0 ] && verdict=GREEN
     {
         echo "Run folder:    $E2E_RUN_DIR"
         echo "Command:       $command"
@@ -134,12 +145,35 @@ pw_e2e_end() {
             echo "Totals:        NONE - report/results.json is missing, unreadable or empty (run-folder.js rc=$trc):"
             printf '%s\n' "$totals" | sed 's/^/  /'
         fi
-        echo "Verdict:       $([ "$rc" = 0 ] && [ "$trc" = 0 ] && [ "$(t failed)" = 0 ] && echo GREEN || echo RED)"
+        echo "Verdict:       $verdict"
     } > "$E2E_RUN_DIR/summary.txt"
     # Playwright's own working folder: the screenshots are in screenshots/ and the HTML report holds its copies of
     # every attachment, so the run folder keeps only what the handbook lists.
-    rm -rf "$E2E_RUN_DIR/test-results"
+    rm -rf "$E2E_RUN_DIR/test-results" "$E2E_RUN_DIR/.runner"
     cat "$E2E_RUN_DIR/log.txt"
     echo "----- $E2E_RUN_DIR/summary.txt"
     cat "$E2E_RUN_DIR/summary.txt"
+    # The caller exits non-zero on a RED verdict even when Playwright returned 0 (no results, nothing counted).
+    [ "$verdict" = GREEN ]
+}
+
+# pw_stop_server <port>: the store's php -S on 127.0.0.1:<port> and nothing else. The pattern ends at the port, so
+# 4249 never matches a server on 42490.
+pw_stop_server() {
+    pkill -f -- "-S 127\.0\.0\.1:$1( |\$)"
+    return 0
+}
+
+# pw_drop_scratch: what setup and test leave in $PW_ROOT besides the store: the generated PHP, the Playwright browser
+# build, and the lock logs under runs/ (all but the running command's own, $RUN). KEPT ON PURPOSE: e2e-runs/ (the run
+# folders, which the README copies to the Mac before anything is dropped), src/ (the uploaded trees) and rig-lib.sh.
+# Remove $PW_ROOT itself once the run folders are on the Mac.
+pw_drop_scratch() {
+    local root=${PW_ROOT:-$HOME/it-recipes-pw} d
+    rm -f "$root/setup-install.php" "$root/make-product.php"
+    rm -rf "$root/ms-playwright"
+    for d in "$root"/runs/*; do
+        [ -e "$d" ] && [ "$d" != "${RUN:-}" ] && rm -rf "$d"
+    done
+    return 0
 }

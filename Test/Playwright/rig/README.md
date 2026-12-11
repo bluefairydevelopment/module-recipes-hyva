@@ -39,7 +39,7 @@ record which commit each uploaded tree is (the trees on the box are not git chec
 reports it), giving `src/hyva` or `src/tree`:
 
 ```
-{ echo "commit=$(git rev-parse HEAD)"; echo "tree=$(git rev-parse 'HEAD^{tree}')"; git status --porcelain | sed 's/^/changed=/'; } | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva/.e2e-revision'
+{ echo "commit=$(git rev-parse HEAD)"; echo "tree=$(git rev-parse 'HEAD^{tree}')"; git status --porcelain --untracked-files=no | sed 's/^/changed=/'; } | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva/.e2e-revision'
 ```
 
 and:
@@ -49,11 +49,18 @@ $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/rig-lib.sh' < $RIG_HOME/infra/aws/r
 ```
 
 `bluefairy/module-csp-page-cache` is not on Private Packagist and the box has no GitHub credentials, so fetch the
-pinned commit's tarball on the Mac (the commit is `CSP_PAGE_CACHE_REF` in `hyva-serve.sh`; `setup` refuses a tarball of
-any other commit):
+pinned commit's tarball on the Mac (the commit is `CSP_PAGE_CACHE_REF` in `hyva-serve.sh`):
 
 ```
 gh api repos/bluefairydevelopment/module-csp-page-cache/tarball/dd75784d343828dfd4a565fa895ca0ba570b4006 | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/csp-page-cache.tar.gz'
+```
+
+`setup` refuses a tarball that is not that commit, or whose content differs from the pinned sha256 of the uncompressed
+tar (`CSP_PAGE_CACHE_TAR_SHA256`): the commit id is only a header, the sha256 is the content. To check an upload without
+building anything:
+
+```
+$RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh check-csp 249'
 ```
 
 ## 2. Build, start and check
@@ -95,3 +102,17 @@ RUN=$($RIG_HOME/bin/rig ssh 'cat ~/it-recipes-pw/e2e-runs/LATEST') && D=~/Sites/
 ```
 $RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh drop 249'
 ```
+
+`drop` takes the box lock, stops the store and removes everything `setup` and `test` made on the box: the database
+`pwh<v>` and its user, its OpenSearch indices, both password files, the copy, the extracted csp-page-cache, the
+generated PHP, the Playwright browser build (`ms-playwright`) and the lock logs. If any of those fails it says which and
+exits 1. It keeps `e2e-runs/` (copy the run folders to the Mac first, section 3), `src/` and `rig-lib.sh`; once the run
+folders are on the Mac, remove `~/it-recipes-pw` itself.
+
+## 5. Two sessions on one box
+
+Every name here is fixed by `<v>`: the copy `~/it-recipes-pw/hyva<v>`, the database and user `pwh<v>`, its OpenSearch
+prefix, its password files and its port `5<v>`. Two sessions using the same `<v>` on one box share all of them, and one
+session's `setup` or `drop` replaces or removes the other's store (the box lock only keeps them from running at the same
+moment). Before using a `<v>`, read the rig register and take your turn. module-recipes' Luma store (`admin-serve.sh`,
+`pwr<v>`) has the same rule.
