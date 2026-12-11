@@ -20,9 +20,8 @@
  * its evaluator cannot resolve - it splits on `.` and walks the scope. So every
  * repeater input was unbound under CSP: rows could be added and typed into
  * while the component's arrays stayed empty, and `value="[]"` would then be
- * faithfully submitted. Hyva's own CSP theme uses x-model in zero of its 320
- * templates; it binds `:value` and names a setter on @input, which is what
- * these rows do. A setter reads its row from `this.index`, the x-for scope,
+ * faithfully submitted. Hyva's own CSP theme does not use x-model; it binds
+ * `:value` and names a setter on @input, which is what these rows do. A setter reads its row from `this.index`, the x-for scope,
  * because the CSP build cannot pass an argument either.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\Submit $block
