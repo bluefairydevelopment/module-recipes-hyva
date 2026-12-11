@@ -158,9 +158,9 @@ pw_e2e_end() {
 }
 
 # pw_stop_server <port>: the store's php -S on 127.0.0.1:<port> and nothing else. The pattern ends at the port, so
-# 4249 never matches a server on 42490.
+# 4249 never matches a server on 42490. No server running is not an error: setup and test call this under set -e.
 pw_stop_server() {
-    pkill -f -- "-S 127\.0\.0\.1:$1( |\$)"
+    pkill -f -- "-S 127\.0\.0\.1:$1( |\$)" || true
     return 0
 }
 
