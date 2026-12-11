@@ -249,6 +249,10 @@ test)
     PW_INSTALL=m$v pw_lock "recipes hyva playwright $MODE | m$v" 1800 || exit $?
     cd "$HYVA/Test/Playwright" || exit 1
     npm ci --no-audit --no-fund > /dev/null || exit 1
+    # The browser build THIS Playwright version needs, into the throwaway root (the box's ~/.cache holds another
+    # version's build, and a run without its own fails at launch with no page and no screenshot: M2MAP-1090).
+    export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/ms-playwright}
+    npx --no-install playwright install chromium > /dev/null || exit 1
     pw_e2e_begin "$HYVA" || exit $?
     # What the store view "default" really is, from the store's database: its theme and its CSP rows.
     theme=$(sudo mariadb -N "$DB" <<< "SELECT t.theme_path FROM theme t JOIN core_config_data c ON c.value = t.theme_id
