@@ -53,3 +53,15 @@ test("the submission form's Add buttons are disabled until Alpine runs, then wor
     await addStep.click();
     await expect(steps).toHaveCount(stepsBefore + 1);
 });
+
+// With JavaScript off the buttons never work, so the page must say why instead of showing two dead buttons.
+test.describe('with JavaScript off', () => {
+    test.use({ javaScriptEnabled: false });
+
+    test('the form says adding ingredients and steps needs JavaScript', async ({ page }) => {
+        const response = await page.goto('/recipes/index/submit/');
+        expect(response?.status(), 'submission form: HTTP status').toBe(200);
+        await expect(page.getByText('Adding ingredients needs JavaScript, which is turned off in this browser.')).toBeVisible();
+        await expect(page.getByText('Adding steps needs JavaScript, which is turned off in this browser.')).toBeVisible();
+    });
+});

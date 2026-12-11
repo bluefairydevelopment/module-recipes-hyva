@@ -46,7 +46,7 @@ nine that exist.
 
 - **The submission form's "Add Ingredient" and "Add Step" buttons wait for Alpine.** Until Alpine
   had run, a click on either did nothing and said nothing; they are now shown disabled until they
-  work.
+  work, and with JavaScript turned off the form says that adding ingredients and steps needs it.
 - **The "Write a Review" form is a real `<form method="post">` carrying the form key.** The whole
   UI was inside `<template x-if>`, which renders nothing until Alpine clones it, and there was no
   form element in the file at all — so where Alpine did not run the page showed no form and no

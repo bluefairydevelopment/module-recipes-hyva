@@ -233,7 +233,13 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 </template>
             </div>
             <?php /* Rendered DISABLED; Alpine's :disabled binding enables it once the
-                 component is live. Before that a click did nothing and said nothing. */ ?>
+                 component is live. Before that a click did nothing and said nothing.
+                 With JavaScript off it never is, so the page says so. */ ?>
+            <noscript>
+                <p class="mb-2 text-sm text-gray-700">
+                    <?= $escaper->escapeHtml(__('Adding ingredients needs JavaScript, which is turned off in this browser.')) ?>
+                </p>
+            </noscript>
             <button type="button"
                     @click="addIngredient"
                     disabled
@@ -274,6 +280,11 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     </div>
                 </template>
             </div>
+            <noscript>
+                <p class="mb-2 text-sm text-gray-700">
+                    <?= $escaper->escapeHtml(__('Adding steps needs JavaScript, which is turned off in this browser.')) ?>
+                </p>
+            </noscript>
             <button type="button"
                     @click="addStep"
                     disabled
