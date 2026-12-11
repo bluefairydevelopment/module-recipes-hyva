@@ -4,25 +4,19 @@
  * Hyva recipe submission template — Alpine blueRecipeSubmit component.
  * Replaces the Luma IIFE DOM manipulation with Alpine reactive arrays.
  *
- * THE TWO HIDDEN JSON FIELDS CARRIED NO DEFAULT. They were
- * `:value="ingredientsJson()"` and `:value="stepsJson()"` with no `value`
- * attribute, so until Alpine had evaluated them the attribute did not exist and
- * the field submitted the empty string. Wherever Alpine never ran - and Hyva
- * switches to the Alpine CSP build by itself when script-src forbids eval,
- * where a CALL in a directive is unevaluable - the form posted with no
- * ingredients and no steps and the controller saved a recipe with neither,
- * telling the submitter it had worked. The Luma twin has `value="[]"`; so does
- * this one now, alongside the binding, so the attribute is already right before
- * Alpine touches it.
+ * THE TWO HIDDEN JSON FIELDS HAVE A DEFAULT AND A BINDING. Each carries
+ * `value="[]"`, as in the Luma twin, so the field holds valid JSON before
+ * Alpine runs and wherever it does not (Hyva switches to the Alpine CSP build
+ * by itself when script-src forbids eval, and that build cannot evaluate a
+ * call in a directive). Once Alpine runs, `:value` names the methods
+ * ingredientsJson and stepsJson, which serialise the component's arrays.
  *
- * NO x-model, AND THAT IS THE OTHER HALF OF THE SAME DEFECT. The CSP Alpine
- * build implements x-model by evaluating `<expression> = __placeholder`, which
- * its evaluator cannot resolve - it splits on `.` and walks the scope. So every
- * repeater input was unbound under CSP: rows could be added and typed into
- * while the component's arrays stayed empty, and `value="[]"` would then be
- * faithfully submitted. Hyva's own CSP theme does not use x-model; it binds
- * `:value` and names a setter on @input, which is what these rows do. A setter reads its row from `this.index`, the x-for scope,
- * because the CSP build cannot pass an argument either.
+ * NO x-model. The CSP Alpine build implements x-model by evaluating
+ * `<expression> = __placeholder`, which its evaluator cannot resolve - it
+ * splits on `.` and walks the scope. So each repeater input binds `:value` and
+ * names a setter on @input, as Hyva's own CSP theme does. A setter reads its
+ * row from `this.index`, the x-for scope, because the CSP build cannot pass an
+ * argument either.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\Submit $block
  * @var \Magento\Framework\Escaper $escaper
