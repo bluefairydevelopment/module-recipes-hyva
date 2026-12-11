@@ -16,10 +16,9 @@
  * covering it and an @source inline(...) safelist would be needed. There is a
  * unit test asserting exactly that.
  *
- * THE CSP CURE MOVED TWO OF THOSE STRINGS AND DID NOT MOVE THEM OUT OF REACH.
- * reviews.phtml's error classes used to sit in a `:class` ternary in the markup;
- * they are now returned by nicknameClass() and reviewTextClass() in the inline
- * <script> of the SAME FILE, which the same glob scans as plain text. The
+ * TWO OF THOSE STRINGS LIVE IN SCRIPT, AND STILL IN REACH. reviews.phtml's
+ * error classes are returned by nicknameClass() and reviewTextClass() in the
+ * inline <script> of the SAME FILE, which the same glob scans as plain text. The
  * rating's peer-checked:* utilities are literal in the markup. Nothing here is
  * assembled from a variable, and the unit test is what keeps that true.
  *

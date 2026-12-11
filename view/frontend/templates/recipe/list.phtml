@@ -3,24 +3,11 @@
  *
  * Hyva recipe list template — Tailwind card grid with a plain GET filter form.
  *
- * THE TOOLBAR USED TO BE AN ALPINE COMPONENT AND IT LIED ABOUT THE PAGE.
- *
- * There was no <form> anywhere in this template. Selection was applied only by
- * `x-model` from a JSON blob, no <option> carried `selected`, and the Clear
- * control was `x-show="hasFilters()" x-cloak`, so it did not exist until Alpine
- * ran. On a store with script-src enforced - where Hyva loads the Alpine CSP
- * build, which cannot evaluate a call - /recipes?filter_cuisine=12 rendered the
- * correctly filtered grid while every dropdown read "All" and there was no
- * Clear. The shopper could see the state in the URL and in the results and not
- * in the controls.
- *
- * It also failed WCAG 2.2 3.2.2 On Input at Level A, in a way that had nothing
- * to do with CSP: `@change` navigated after 250ms and `@input` after 600ms, so
- * the page reloaded mid-word and threw focus to the top of the document.
- *
- * SO THE TOOLBAR IS A GET FORM. The browser submits it, the server reads the
- * query string it already reads, and every control's state is rendered from the
- * server's own answer:
+ * THE TOOLBAR IS A GET FORM. The browser submits it, the server reads the
+ * query string, and every control's state is rendered from the server's own
+ * answer, so the controls show the filter in the URL whether or not Alpine
+ * runs (on a store with script-src enforced, Hyva loads the Alpine CSP build,
+ * which cannot evaluate a call):
  *
  *   - `selected` is emitted on the chosen <option>, from getSelectedOptionId()
  *   - the search box carries the keyword as a `value`
@@ -28,18 +15,14 @@
  *     something to clear
  *   - there is a real submit button, so Enter in the search box submits
  *
- * No Alpine, no inline script, nothing for a CSP header to refuse. The one
- * behaviour lost is the debounced auto-navigation, which was the accessibility
- * failure.
+ * No Alpine, no inline script, nothing for a CSP header to refuse. Nothing
+ * navigates while the shopper is choosing or typing: the page changes only when
+ * the form is submitted (WCAG 2.2 3.2.2 On Input).
  *
- * THE DEAD AJAX URL IS GONE TOO. This template computed and embedded a
- * `recipes/ajax/search` URL that nothing in the package ever called - there is
- * no fetch and no XHR anywhere in it - so every search was a full page load
- * while the property sat there implying otherwise. Wiring up in-page search is
- * a feature, not a defect cure, and it would reintroduce a control that stops
- * working when script is refused; the Luma twin keeps its AJAX because it has a
- * RequireJS component to do it. The two themes are not feature-equivalent here
- * and the guides say a page load happens.
+ * SEARCH IS A FULL PAGE LOAD. The template embeds no AJAX URL and makes no
+ * fetch or XHR; in-page search would need script and would stop working where
+ * script is refused. The Luma twin searches in-page with a RequireJS component,
+ * so the two themes differ here, and the guides say a page load happens.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\ListRecipe $block
  * @var \Magento\Framework\Escaper $escaper

@@ -326,4 +326,73 @@ class PackagingAndSupportMatrixTest extends TestCase
         self::assertSame('bluefairy/module-recipes-hyva', (string) self::composer()['name']);
         self::assertSame('MIT', (string) self::composer()['license']);
     }
+
+    /**
+     * The core this package needs: 1.4. The review form posts as an ordinary form when Alpine has not run, and only
+     * the core's 1.4.0 review controller answers such a post with a redirect; 1.3 answers it with JSON. The README
+     * states the same constraint in both places it names one, and no shipped document still says ^1.3.
+     */
+    public function testTheCoreConstraintIsTheReleaseWhoseReviewControllerAnswersAFormPost(): void
+    {
+        self::assertSame('^1.4', (string) (self::composer()['require']['bluefairy/module-recipes'] ?? ''));
+        $readme = (string) file_get_contents(self::ROOT . '/README.md');
+        self::assertStringContainsString('`BlueFairy_Recipes ^1.4`', $readme);
+        self::assertStringContainsString('This package requires it (^1.4)', $readme);
+        $changelog = (string) file_get_contents(self::ROOT . '/CHANGELOG.md');
+        self::assertStringContainsString(
+            '**Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).**',
+            $changelog,
+            'the 1.5.0 changelog does not say the core constraint was raised'
+        );
+        // How a store on 1.4 or earlier gets there: both packages in one command, in both documents that say so.
+        $upgrade = 'composer update bluefairy/module-recipes bluefairy/module-recipes-hyva';
+        self::assertStringContainsString($upgrade, $readme, 'the README does not give the upgrade command');
+        self::assertStringContainsString($upgrade, self::currentRelease($changelog), 'the 1.5.0 entry does not give the upgrade command');
+
+        // No shipped Markdown document still names ^1.3, except the changelog's entries for earlier releases, which
+        // say what those releases required, and the one sentence in this release's entry that says it was ^1.3.
+        $examined = 0;
+        $found = [];
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(self::ROOT, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            $relative = substr($file->getPathname(), strlen(self::ROOT) + 1);
+            $parts = explode('/', $relative);
+            if (strtolower($file->getExtension()) !== 'md' || in_array($parts[0], ['Test', '.git'], true)
+                || in_array('node_modules', $parts, true)
+            ) {
+                continue;
+            }
+            $examined++;
+            $text = (string) file_get_contents($file->getPathname());
+            if ($relative === 'CHANGELOG.md') {
+                $text = str_replace('it was `^1.3`', '', self::currentRelease($text));
+            }
+            if (str_contains($text, '^1.3')) {
+                $found[] = $relative;
+            }
+        }
+        self::assertGreaterThanOrEqual(3, $examined, 'too few Markdown documents examined: README, FEATURES and CHANGELOG at least');
+        self::assertSame([], $found, 'shipped documents that still name ^1.3');
+    }
+
+    /** The changelog's entry for the release being made: from its first "## " heading to the next. */
+    private static function currentRelease(string $changelog): string
+    {
+        $parts = preg_split('/^## /m', $changelog);
+        self::assertIsArray($parts);
+        self::assertGreaterThan(2, count($parts), 'the changelog has no release entries');
+
+        return $parts[1];
+    }
+
+    /**
+     * The changelog's release claim is what the process does, not what a tool enforces: a tag is made after a recorded
+     * passing run. "Cannot be tagged without" claimed a guarantee nothing in the package provides, in any case.
+     */
+    public function testTheChangelogClaimsNoMoreThanTheReleaseProcessDoes(): void
+    {
+        $changelog = (string) file_get_contents(self::ROOT . '/CHANGELOG.md');
+        self::assertDoesNotMatchRegularExpression('/cannot\s+be\s+tagged\s+without/i', $changelog);
+        self::assertStringContainsString('Releases are tagged only after a recorded passing run', $changelog);
+    }
 }

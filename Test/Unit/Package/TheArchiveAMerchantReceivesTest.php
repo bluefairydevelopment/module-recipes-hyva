@@ -71,6 +71,8 @@ class TheArchiveAMerchantReceivesTest extends TestCase
         '#(^|/)\.github/#'               => 'CI configuration',
         '#(^|/)\.git/#'                  => 'repository internals',
         '#(^|/)docs/MARKETING\.txt$#'    => 'our Adobe Marketplace listing copy',
+        '#^\.githooks/#'                 => 'the release gate (pre-push hook)',
+        '#^scripts/#'                    => "the release gate's own shell test",
     ];
 
     /** Files whose absence would mean the package does not work, or is not licensed. */
@@ -273,6 +275,8 @@ class TheArchiveAMerchantReceivesTest extends TestCase
             '#(^|/)\.github/#'                => '.github/workflows/ci.yml',
             '#(^|/)\.git/#'                   => '.git/config',
             '#(^|/)docs/MARKETING\.txt$#'     => 'docs/MARKETING.txt',
+            '#^\.githooks/#'                  => '.githooks/pre-push',
+            '#^scripts/#'                     => 'scripts/tests/test-pre-push-verdict.sh',
         ];
 
         $cases = [];

@@ -13,7 +13,7 @@ Hyvä theme companion for [BlueFairy_Recipes](https://hyva.bluefairydevelopment.
 - Magento Open Source or Adobe Commerce 2.4.8 or 2.4.9 (`magento/framework ~103.0.8`). The constraint refuses 2.4.7 and earlier and any 103.1 framework.
 - PHP 8.3, 8.4 or 8.5 (composer.json admits `~8.3.0||~8.4.0||~8.5.0`).
 - [Hyvä Theme](https://hyva.io/) (`hyva-themes/magento2-theme-module ^1.0`)
-- `BlueFairy_Recipes ^1.3` (the core module, installed first)
+- `BlueFairy_Recipes ^1.4` (the core module, installed first). Since 1.5.0 the review form posts as an ordinary form when Alpine has not run, and only the core's 1.4.0 review controller answers such a post; 1.3 answers with JSON only.
 
 ---
 
@@ -25,7 +25,7 @@ composer require bluefairy/module-recipes-hyva
 
 # The core module, bluefairy/module-recipes, is a paid extension. Install it from
 # wherever you bought it: your Private Packagist repository, or the Adobe Commerce
-# Marketplace with your Marketplace access keys. This package requires it (^1.3)
+# Marketplace with your Marketplace access keys. This package requires it (^1.4)
 # and composer will tell you if it is not reachable.
 
 # 2. Enable both modules (on a Luma storefront, enable BlueFairy_Recipes alone and do not install this package)
@@ -36,6 +36,14 @@ php bin/magento setup:upgrade
 php -d memory_limit=2G bin/magento setup:di:compile
 php bin/magento setup:static-content:deploy
 php bin/magento cache:flush
+```
+
+### Upgrading from 1.4 or earlier
+
+1.5.0 needs the core module at 1.4 or later, so update both packages in one command, then run step 3 above:
+
+```bash
+composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
 ```
 
 ---
@@ -74,7 +82,8 @@ The module registers a `TemplateResolver` plugin that intercepts `getTemplate()`
 - **Recipe listing** — the filters and the keyword search are a plain GET form. Press **Search** or **Apply**, or Enter in the search box, and the page reloads with the results. The chosen option carries `selected` and the search box carries the keyword, both rendered by the server, so the controls always state the page you are actually on. There is no JavaScript in this template at all.
 - **Add to Cart** — reactive button state (loading spinner → success tick) on ingredient cart submission
 - **Write a review** — a real `<form method="post">` carrying the form key. Alpine submits it in the background and shows a thank-you panel; where Alpine is unavailable the same form posts normally and the page comes back with a message. The rating is five native radio buttons, so it is one tab stop with arrow-key selection and it submits without JavaScript.
-- **Submit a recipe** — the ingredient and step rows are added by Alpine. The two hidden JSON fields carry `value="[]"` from the server, so a form submitted before Alpine has run posts an empty list rather than an empty string.
+- **Submit a recipe** — the ingredient and step rows are added by Alpine. The two hidden JSON fields carry `value="[]"` from the server, so a form submitted before Alpine has run posts an empty list rather than an empty string. The **Add Ingredient** and **Add Step** buttons are rendered disabled and become usable when Alpine starts; with JavaScript turned off, the form says that adding ingredients and steps needs it.
+  - **This form needs Alpine to start.** Until it does, each of the two buttons carries the title "Needs JavaScript; available once the page has loaded" (shown on hover, and available to screen readers browsing the page as its description), and Alpine removes it as the buttons start to work. If JavaScript is on but Alpine never starts, or this form's component fails to start, the buttons stay disabled with that title; check the browser console for the error. There is deliberately no visible message that waits for Alpine: it would appear on every page view while Alpine loads, then move the form as it disappears.
 - **Affiliate drawer** — off-canvas drawer, `role="dialog"` with `aria-modal="true"`. It moves focus to its close button when opened, keeps Tab inside the panel, marks the rest of the page `inert` while it is open, closes on the Escape key and on a click on the backdrop, and returns focus to the control that opened it.
 
 ### Content Security Policy

@@ -24,7 +24,7 @@ use PHPUnit\Framework\TestCase;
  * not an error.
  *
  * THE CROSS-PACKAGE HALF READS THE INSTALLED CORE. bluefairy/module-recipes is a hard
- * `require` of this package (^1.3), so wherever this package is installed the core is in
+ * `require` of this package (^1.4), so wherever this package is installed the core is in
  * the Magento root's vendor/. It is deliberately NOT a require-dev of this repository: the
  * core is not on public Packagist, so that would break `composer install` here for anyone
  * without Private Packagist credentials.
@@ -244,7 +244,7 @@ class TheGuidesAndTheResolverMatchTheCoreTemplatesTest extends TestCase
         self::assertDirectoryExists(
             $root,
             'bluefairy/module-recipes is not installed at ' . $root . '. This package declares it as '
-            . 'a hard require (^1.3), so it should be there. It is deliberately NOT a require-dev of '
+            . 'a hard require (^1.4), so it should be there. It is deliberately NOT a require-dev of '
             . 'this repository: the core is not on public Packagist, so that would break composer '
             . 'install here for anyone without Private Packagist credentials.'
         );

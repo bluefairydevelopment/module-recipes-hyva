@@ -4,19 +4,18 @@
  * Hyva affiliate drawer template — Alpine affiliateList off-canvas component.
  * Triggered by 'open-affiliate-drawer' custom event from ingredientCart component.
  *
- * THE COMPONENT USED TO BE AN INLINE OBJECT LITERAL IN x-data. Hyva switches
- * Alpine to the CSP build whenever script-src forbids eval, and that build
- * resolves property and method NAMES only - it splits the expression on `.` and
- * walks the scope. A `{ ... }` literal, a call, an operator or a ternary all
- * resolve to undefined and the directive silently does not run, so the whole
- * drawer was dead on a store with CSP enforced: no error, no 500, just a button
- * that opens nothing. Hence Alpine.data() and a bare identifier.
+ * THE COMPONENT IS REGISTERED WITH Alpine.data() AND x-data NAMES IT BY A BARE
+ * IDENTIFIER. Hyva switches Alpine to the CSP build whenever script-src forbids
+ * eval, and that build resolves property and method NAMES only - it splits the
+ * expression on `.` and walks the scope. A `{ ... }` literal, a call, an
+ * operator or a ternary in a directive resolves to undefined and the directive
+ * silently does not run, so the directives here name properties and methods.
  *
- * A MODAL OWES THE KEYBOARD THREE THINGS and this had one of them. Escape
- * closed it and focus moved to the close button on open; focus was never given
- * back to whatever opened it, Tab walked straight out of the panel into the page
- * behind, and that page stayed reachable to a screen reader. WCAG 2.4.3 Focus
- * Order and 2.1.2 No Keyboard Trap (the inverse failure - nothing held it in).
+ * THE DRAWER IS A MODAL FOR THE KEYBOARD. Escape closes it; on open, focus
+ * moves to the close button; on close, focus goes back to whatever opened it;
+ * Tab and Shift+Tab cycle inside the panel; and the page behind is inert, so a
+ * screen reader does not reach it while the drawer is open. WCAG 2.4.3 Focus
+ * Order and 2.1.2 No Keyboard Trap.
  *
  * THE BACKGROUND IS INERTED BY SIBLING, NOT BY #maincontent. The layout renders
  * this block inside the `content` container, so `#maincontent` CONTAINS the
@@ -53,16 +52,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             open: false,
             opener: null,
             inerted: [],
-            // THE OPEN EVENT IS BOUND DECLARATIVELY, on the element, and that is a
-            // bug fix and not a tidy-up. This used to register the listener by
-            // hand in init() and unregister it through `this.$cleanup(...)` -
-            // AND THERE IS NO $cleanup MAGIC IN ALPINE. Measured against the
-            // builds this theme ships: alpine3.js and alpine3-csp.js register
-            // nine magics between them ($data, $dispatch, $el, $id, $nextTick,
-            // $refs, $root, $store, $watch) and `cleanup` is not one of them. So
-            // init() threw TypeError every time the drawer rendered, on a plain
-            // store as much as a CSP one. `@open-affiliate-drawer.window` needs
-            // no listener bookkeeping: Alpine removes it with the element.
+            // The open event is bound on the element (@open-affiliate-drawer.window),
+            // so Alpine removes the listener together with the element.
             destroy() {
                 // Only the inert flags need undoing, and only the ones we set.
                 this.releaseBackground();
@@ -250,8 +241,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
         <!-- Footer -->
         <div class="border-t border-gray-200 px-4 py-3">
             <?php /* THE FTC DISCLOSURE, at text-gray-500 (4.83:1) rather than
-                     text-gray-400 (2.60:1). The one line on the page a regulator
-                     cares about was the hardest to read on it. WCAG 1.4.3. */ ?>
+                     text-gray-400 (2.60:1), so the one line on the page a regulator
+                     cares about meets the contrast minimum. WCAG 1.4.3. */ ?>
             <p class="text-xs text-gray-500">
                 <?= $escaper->escapeHtml(__('Affiliate links may earn us a commission at no extra cost to you.')) ?>
             </p>

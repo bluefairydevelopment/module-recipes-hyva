@@ -44,7 +44,7 @@ Hyvä loads the Alpine **CSP build** by itself whenever `script-src` forbids `un
 - no template uses `x-model`, which the CSP build cannot write back through;
 - controls are server-rendered markup that Alpine enhances, not markup Alpine creates, so the page is usable where it does not run.
 
-A unit sweep over all 14 templates enforces each of those, with the Alpine CSP build's own evaluator as the reference.
+Automated tests over all 14 templates enforce each of those, with the Alpine CSP build's own evaluator as the reference.
 
 ---
 

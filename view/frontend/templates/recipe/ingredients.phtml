@@ -82,7 +82,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             cartIconVisible() {
                 return !this.loading && !this.success;
             },
-            // NAMED, because this was a nested ternary in an x-text.
+            // NAMED, because the CSP build cannot evaluate a nested ternary in an x-text.
             cartButtonLabel() {
                 if (this.loading) {
                     return this.labels.adding;

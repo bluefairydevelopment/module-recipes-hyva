@@ -252,6 +252,74 @@ class TheTemplatesSurviveAStrictCspStoreTest extends TestCase
         );
     }
 
+    /**
+     * Every dotted directive path whose first step is a property the template's components
+     * initialise as an EMPTY object literal (`errors: {}`).
+     *
+     * The CSP build walks a path one step at a time and warns "unable to interpret" the moment a
+     * step is undefined. `errors.nickname` over `errors: {}` is therefore undefined, and warns, on
+     * every render until validation happens to fill that key - so the error message never shows
+     * and the console fills. The path itself is legal; what it walks into is not. Found in the
+     * browser on a strict-CSP store (2026-12-10), which the construct sweep above cannot see.
+     *
+     * @return list<string>
+     */
+    private static function pathsIntoEmptyObjects(string $source): array
+    {
+        preg_match_all('/<script\b[\s\S]*?<\/script>/i', $source, $scripts);
+        preg_match_all('/\b([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*\{\s*\}/', implode("\n", $scripts[0]), $empty);
+        $emptyProps = array_unique($empty[1]);
+        if ($emptyProps === []) {
+            return [];
+        }
+
+        $findings = [];
+        preg_match_all(self::DIRECTIVE, self::markup($source), $matches, PREG_SET_ORDER);
+        foreach ($matches as $match) {
+            $value = trim($match[2]);
+            if (preg_match(self::RESOLVABLE_PATH, $value) === 1 && str_contains($value, '.')
+                && in_array(explode('.', $value)[0], $emptyProps, true)
+            ) {
+                $findings[] = $match[1] . '="' . $value . '"';
+            }
+        }
+
+        return $findings;
+    }
+
+    public function testNoDirectivePathStepsIntoAnObjectThatStartsEmpty(): void
+    {
+        $offenders = [];
+        foreach (self::templates() as $relative => $source) {
+            foreach (self::pathsIntoEmptyObjects($source) as $finding) {
+                $offenders[] = $relative . ': ' . $finding;
+            }
+        }
+
+        self::assertSame(
+            [],
+            $offenders,
+            "these directive paths step into an object the component starts as {}, so the CSP build "
+            . "finds undefined and warns instead of rendering:\n  " . implode("\n  ", $offenders)
+            . "\nDeclare every key the markup reads, with an empty value."
+        );
+    }
+
+    public function testTheEmptyObjectPredicateCatchesThePatternAndPassesTheFix(): void
+    {
+        $markupPart = '<p x-show="errors.nickname" x-text="errors.nickname"></p><p x-text="label"></p>';
+        $broken = "<script>\nfunction c() { return { errors: {}, label: 'x' }; }\n</script>\n" . $markupPart;
+        $fixed  = "<script>\nfunction c() { return { errors: { nickname: '' }, label: 'x' }; }\n</script>\n"
+            . $markupPart;
+
+        self::assertSame(
+            ['x-show="errors.nickname"', 'x-text="errors.nickname"'],
+            self::pathsIntoEmptyObjects($broken),
+            'CONTROL: a path into an object that starts as {} was not caught'
+        );
+        self::assertSame([], self::pathsIntoEmptyObjects($fixed), 'CONTROL: the fix (every key declared) was refused');
+    }
+
     public function testEveryXDataNamesAComponentRegisteredInTheSameTemplate(): void
     {
         $examined = 0;

@@ -1,12 +1,21 @@
 # Changelog — BlueFairy_RecipesHyva
 
-## 1.5.0 — 2026-11-29
+## 1.5.0 — 2026-12-10
+
+**Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as
+an ordinary form where Alpine has not run, and only the core's 1.4.0 review controller answers such
+a post by returning the shopper to the recipe; 1.3 answers it with JSON. Update both packages in
+one command, then run `setup:upgrade` as usual:
+
+```bash
+composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
+```
 
 ### Fixed — the templates now work on a storefront with Content Security Policy enforced
 
 **Nothing interactive in this package worked on a store with `script-src` enforced, and nothing
 said so.** Not broken controls — no controls, and no error anywhere. Two mechanisms were in play
-and curing one without the other would have cured nothing:
+and fixing one without the other would have fixed nothing:
 
 - **No inline script was registered with Hyvä's CSP helper.** Five executable inline `<script>`
   blocks shipped unregistered, so the policy refused them outright and the component factories
@@ -24,7 +33,7 @@ and curing one without the other would have cured nothing:
   `<expression> = __placeholder`, an assignment its evaluator cannot resolve, so every bound
   control was inert under CSP while looking entirely normal — including the recipe-submission
   repeater, which would then have posted `[]`. Controls now bind `:value` and name a setter on
-  `@input`/`@change`, which is what Hyvä's own CSP theme does in all 320 of its templates.
+  `@input`/`@change`, which is what Hyvä's own CSP theme does in its templates.
 - **Anything hidden by default now carries `x-cloak`.** `x-show` only hides once Alpine has
   evaluated it, so on a page where Alpine never ran the loading spinners and success ticks were
   all visible at once.
@@ -33,17 +42,20 @@ and curing one without the other would have cured nothing:
 
 **`this.$cleanup(...)` is not an Alpine API**, and the drawer's `init()` called it, so `init()`
 threw `TypeError` every time the drawer rendered — on a plain store exactly as much as on a CSP
-one, with nothing anywhere saying so. Measured against the builds this theme ships: `alpine3.js`
-and `alpine3-csp.js` register nine magics between them (`$data`, `$dispatch`, `$el`, `$id`,
-`$nextTick`, `$refs`, `$root`, `$store`, `$watch`) and `cleanup` is not one of them — `cleanup`
-is the third argument of a *directive* callback, not a component magic. The open event is now
-bound declaratively with `@open-affiliate-drawer.window`, which needs no listener bookkeeping
-because Alpine removes it with the element, and the inert flags are released in `destroy()`,
-which both builds do call. A sweep now checks every `this.$magic` in every template against the
-nine that exist.
+one, with nothing anywhere saying so. The Alpine builds Hyvä ships (`alpine3.js` and
+`alpine3-csp.js`) have nine magics (`$data`, `$dispatch`, `$el`, `$id`, `$nextTick`, `$refs`,
+`$root`, `$store`, `$watch`), and `cleanup` is not one of them: it is the third argument of a
+*directive* callback, not a component magic. The open event is now bound declaratively with
+`@open-affiliate-drawer.window`, which needs no listener bookkeeping because Alpine removes it with
+the element, and the inert flags are released in `destroy()`, which both builds do call.
 
 ### Fixed — controls that did not exist, or lied about the page
 
+- **The submission form's "Add Ingredient" and "Add Step" buttons wait for Alpine.** Until Alpine
+  had run, a click on either did nothing and said nothing; they are now shown disabled until they
+  work, with the title "Needs JavaScript; available once the page has loaded" (also available to
+  screen readers browsing the page), which goes when they start to work. With JavaScript turned off the form says that adding
+  ingredients and steps needs it.
 - **The "Write a Review" form is a real `<form method="post">` carrying the form key.** The whole
   UI was inside `<template x-if>`, which renders nothing until Alpine clones it, and there was no
   form element in the file at all — so where Alpine did not run the page showed no form and no
@@ -62,6 +74,21 @@ nine that exist.
   dropdown read "All" and there was no Clear — the page contradicted itself. Now the chosen
   option carries `selected`, the search box carries the keyword, Clear is an `<a href>`, and
   there is a real submit button, all from the server.
+- **The submission form no longer asks for an ingredient type or an affiliate URL.** Each ingredient
+  row had a "Type" and an "Affiliate URL" box, and approving a submission has never kept either: the
+  recipe it creates gets the amount and the name of each ingredient and nothing else. A shopper on a
+  Hyvä store filled in two fields for nothing. The Luma form dropped the same two boxes in
+  `bluefairy/module-recipes` 1.4.0; this is the Hyvä form catching up.
+- **The review form's error messages show on a strict-CSP store.** The component started its error
+  list empty, and the messages read `errors.nickname`, `errors.rating` and `errors.reviewText`. Alpine's
+  CSP build stops at the first undefined step of a path, so it warned on every render and a blank
+  submit showed no message and no red border. Every key now starts as an empty string.
+
+- **The moderator sees the steps of a recipe submitted from a Hyvä store.** The submission form
+  sent each step's text as `instruction`; the admin's submission screen reads `description`, as the
+  core's Luma form sends it, so the moderator saw "No steps were submitted." The form now sends
+  `description`. The core's 1.4.0 submission screen also reads the old key, so submissions already
+  waiting show their steps.
 
 ### Fixed — accessibility
 
@@ -91,70 +118,19 @@ nine that exist.
 
 ### Packaging
 
-- **`docs/MARKETING.txt` no longer ships.** Measured, not assumed:
-  `git archive origin/main | tar -t` gave 47 entries and our Adobe Marketplace listing copy was
-  one of them. It is sales material for a buyer deciding, not documentation for a merchant who
-  has already installed. With the anchored rule the archive is 46 entries. The rule is
-  `/docs/MARKETING.txt export-ignore` — **anchored**, because an unanchored `docs/…` rule also
-  matches `<Package>/docs/…` at any depth, and that over-match once silently dropped 15 files
-  from Mega Menu including two guide PDFs. It is on the FILE and not the directory, for the same
-  reason, so the now-empty `docs/` entry remains.
+- **`docs/MARKETING.txt` is no longer in the package.**
 
 ### Tests
 
-### Tests
+These cover the package's development and are not part of what you install.
 
-- **The suite was RED and a red suite is a blind oracle.** `TemplateResolverTest`'s
-  `templatePairsOnDisk()` still assumed the pre-split monorepo: it walked up four levels looking
-  for `<root>/Recipes` and `<root>/RecipesHyva`, so after the split its marker guard threw and
-  **six cases errored, including the completeness case written precisely so that drift in
-  `TEMPLATE_MAP` has to fail**. It now resolves its own root three levels up and reads the core
-  from `MAGENTO_ROOT/vendor/bluefairy/module-recipes`, the way the sibling package test already
-  did. The guard still THROWS rather than returning an empty set, because an empty set satisfies
-  every completeness assertion and reads exactly like a clean run. Measured: 40 tests / 146
-  assertions / 6 errors / rc=2 before.
-- **A sweep over all 14 templates for the Alpine CSP build's constraints**, with the build's own
-  evaluator as the reference and a floor under both the templates and the directives examined.
-  It covers the inline-script registration, the `Alpine.data()` registration of every `x-data`,
-  the review form, the hidden JSON defaults, the listing's GET form and the absence of
-  navigation on an input event. Every predicate has a planted specimen, and the construct lists
-  are proved in both directions so the sweep cannot refuse correct markup either.
-- **A contrast sweep** over every class-bearing element, with the decorative exemption pinned to
-  the two graphics that have it, so a third cannot appear quietly.
-- **An accessible-name sweep** over every visible form control, every `<label for>` and every
-  radio group. The base package's own sweep says of this package that "the same sweep runs over
-  its own templates"; it did not, and now it does.
-- **An archive test that runs the real `git archive`** over a `git stash create` snapshot, with a
-  floor on the entry count, a MUST_NOT_SHIP list, a MUST_SHIP positive control and a specimen
-  for every exclusion pattern. `git archive` is the oracle: `git check-attr` answers
-  `unspecified` for a path governed by a directory rule, so it disagrees with the archive about
-  exactly the rules most likely to over-match.
-- **A `.gitattributes` and manifest test**, including that the MARKETING.txt rule is present and
-  anchored — which the archive test cannot see in a single-package repository — and that the PHP
-  constraint admits 8.3, 8.4 and 8.5 and refuses 8.2 and 8.6.
-- **`DataProvidersSurvivePhpUnit12Test`, in both directions.** PHPUnit 12 (Magento 2.4.9) reads
-  only the attribute and this package's local runner is PHPUnit 9.6, which reads only the
-  docblock, so a provider carrying one form dies on one install and passes on the other. Both
-  directions are swept, every named provider must exist, and the self-exclusion is asserted to
-  remove exactly one file.
-- **The cross-package assertions that left with this package are back, here.**
-  `TheGuidesAndTheResolverMatchTheCoreTemplatesTest` carries them. What they prove: this package
-  replaces the core's Luma templates through one `TemplateResolver` map, and three things can drift
-  apart with nothing noticing - the map, the README table that documents it, and the core templates
-  the map's left-hand side names. **A map entry for a core template that no longer exists silently
-  stops resolving**, so a Hyvä shopper gets the Luma template: a broken page, not an error.
-  - Own files: the README states the same template count as the map and has one table row per
-    entry; it points at this package's vendor path and not the core's; `hyva_config_generate_before`
-    is both wired in `events.xml` and documented; the listing really navigates, and no document
-    claims otherwise; the install steps enable both modules.
-  - Against the installed core: **every template the resolver replaces exists in the core**, and
-    every template it maps to is shipped here.
-  - The map parse carries a floor of 10 entries, because every assertion is about the entries found
-    and an empty map - a renamed class, a changed quote style - would satisfy them all.
-- **No dev dependency was added.** `bluefairy/module-recipes` is already a hard `require` (^1.3), so
-  the core is in the Magento root's `vendor/`. `require-dev` would break `composer install` in this
-  public repository, because the core is not on public Packagist. A missing core **fails** rather
-  than skipping.
+- The automated tests now check every template for what Alpine's CSP build can run, for text
+  contrast and for accessible names, check that the Tailwind build reaches every template and that
+  the package contains what it should and nothing else, and a browser test walks the recipe list, a
+  recipe, the writer pages, the review form and the submission form on a strict-CSP Hyvä store and
+  on a plain one.
+- Releases are tagged only after a recorded passing run on Magento Open Source and Adobe Commerce,
+  2.4.9 and 2.4.8.
 
 ## 1.4.0 — 2026-11-27
 

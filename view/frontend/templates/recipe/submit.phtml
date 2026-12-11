@@ -4,26 +4,19 @@
  * Hyva recipe submission template — Alpine blueRecipeSubmit component.
  * Replaces the Luma IIFE DOM manipulation with Alpine reactive arrays.
  *
- * THE TWO HIDDEN JSON FIELDS CARRIED NO DEFAULT. They were
- * `:value="ingredientsJson()"` and `:value="stepsJson()"` with no `value`
- * attribute, so until Alpine had evaluated them the attribute did not exist and
- * the field submitted the empty string. Wherever Alpine never ran - and Hyva
- * switches to the Alpine CSP build by itself when script-src forbids eval,
- * where a CALL in a directive is unevaluable - the form posted with no
- * ingredients and no steps and the controller saved a recipe with neither,
- * telling the submitter it had worked. The Luma twin has `value="[]"`; so does
- * this one now, alongside the binding, so the attribute is already right before
- * Alpine touches it.
+ * THE TWO HIDDEN JSON FIELDS HAVE A DEFAULT AND A BINDING. Each carries
+ * `value="[]"`, as in the Luma twin, so the field holds valid JSON before
+ * Alpine runs and wherever it does not (Hyva switches to the Alpine CSP build
+ * by itself when script-src forbids eval, and that build cannot evaluate a
+ * call in a directive). Once Alpine runs, `:value` names the methods
+ * ingredientsJson and stepsJson, which serialise the component's arrays.
  *
- * NO x-model, AND THAT IS THE OTHER HALF OF THE SAME DEFECT. The CSP Alpine
- * build implements x-model by evaluating `<expression> = __placeholder`, which
- * its evaluator cannot resolve - it splits on `.` and walks the scope. So every
- * repeater input was unbound under CSP: rows could be added and typed into
- * while the component's arrays stayed empty, and `value="[]"` would then be
- * faithfully submitted. Hyva's own CSP theme uses x-model in zero of its 320
- * templates; it binds `:value` and names a setter on @input, which is what
- * these rows do. A setter reads its row from `this.index`, the x-for scope,
- * because the CSP build cannot pass an argument either.
+ * NO x-model. The CSP Alpine build implements x-model by evaluating
+ * `<expression> = __placeholder`, which its evaluator cannot resolve - it
+ * splits on `.` and walks the scope. So each repeater input binds `:value` and
+ * names a setter on @input, as Hyva's own CSP theme does. A setter reads its
+ * row from `this.index`, the x-for scope, because the CSP build cannot pass an
+ * argument either.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\Submit $block
  * @var \Magento\Framework\Escaper $escaper
@@ -39,14 +32,22 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
         return {
             ingredients: [],
             steps: [],
+            // The "Add" buttons are rendered disabled and bound to this: false once
+            // Alpine has evaluated the component, which is when their clicks work.
+            // A property, not a literal, because the CSP build evaluates no literals.
+            addLocked: false,
+            // The same buttons carry a title from the server saying why they are
+            // disabled; :title is bound to this, and Alpine removes an attribute
+            // bound to null, so the title goes when the buttons start to work.
+            addHint: null,
             addIngredient() {
-                this.ingredients.push({ measure: '', label: '', type: '', url: '' });
+                this.ingredients.push({ measure: '', label: '' });
             },
             removeIngredient() {
                 this.ingredients.splice(this.index, 1);
             },
             addStep() {
-                this.steps.push({ instruction: '' });
+                this.steps.push({ description: '' });
             },
             removeStep() {
                 this.steps.splice(this.index, 1);
@@ -59,31 +60,29 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             setIngredientLabel(event) {
                 this.ingredients[this.index].label = event.target.value;
             },
-            setIngredientType(event) {
-                this.ingredients[this.index].type = event.target.value;
-            },
-            setIngredientUrl(event) {
-                this.ingredients[this.index].url = event.target.value;
-            },
-            setStepInstruction(event) {
-                this.steps[this.index].instruction = event.target.value;
+            setStepDescription(event) {
+                this.steps[this.index].description = event.target.value;
             },
             // NAMED, because `index + 1` is an operator.
             stepNumber() {
                 return this.index + 1;
             },
+            // measure and label only: they are the two keys the approval reads
+            // (PromotesSubmissionToRecipe). A field it does not read is a field the
+            // shopper fills in for nothing, so this form, like the core's Luma form,
+            // has no type or affiliate URL input.
             ingredientsJson() {
                 return JSON.stringify(this.ingredients.map(i => ({
                     measure: i.measure,
-                    label:   i.label,
-                    type:    i.type,
-                    url:     i.url
+                    label:   i.label
                 })));
             },
+            // `description`: the key the approval promotes and the moderator's
+            // submission view shows (the core's Luma form sends the same).
             stepsJson() {
                 return JSON.stringify(this.steps.map((s, i) => ({
                     sort_order:  i + 1,
-                    instruction: s.instruction
+                    description: s.description
                 })));
             }
         };
@@ -216,20 +215,6 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                                aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient name')) ?>"
                                class="flex-1 min-w-[8rem] rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="255"/>
-                        <input type="text"
-                               :value="ingredient.type"
-                               @input="setIngredientType"
-                               placeholder="<?= $escaper->escapeHtmlAttr(__('Type (e.g. produce)')) ?>"
-                               aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient type')) ?>"
-                               class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                               maxlength="100"/>
-                        <input type="url"
-                               :value="ingredient.url"
-                               @input="setIngredientUrl"
-                               placeholder="<?= $escaper->escapeHtmlAttr(__('Affiliate URL')) ?>"
-                               aria-label="<?= $escaper->escapeHtmlAttr(__('Affiliate URL, optional')) ?>"
-                               class="w-40 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                               maxlength="2048"/>
                         <?php /* text-gray-600 (7.0:1), not text-gray-400
                                  (2.60:1): an icon-only control owes 3:1 as a
                                  non-text element. WCAG 1.4.11. */ ?>
@@ -244,9 +229,23 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     </div>
                 </template>
             </div>
+            <?php /* Rendered DISABLED; Alpine's :disabled binding enables it once the
+                 component is live, so it never takes a click it cannot act on.
+                 While it is disabled its title (also its accessible description) says why,
+                 and Alpine's :title binding removes it. With JavaScript off it is
+                 never enabled, so the page says so. */ ?>
+            <noscript>
+                <p class="mb-2 text-sm text-gray-700">
+                    <?= $escaper->escapeHtml(__('Adding ingredients needs JavaScript, which is turned off in this browser.')) ?>
+                </p>
+            </noscript>
             <button type="button"
                     @click="addIngredient"
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    disabled
+                    :disabled="addLocked"
+                    title="<?= $escaper->escapeHtmlAttr(__('Needs JavaScript; available once the page has loaded')) ?>"
+                    :title="addHint"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                 </svg>
@@ -264,8 +263,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <span class="mt-2 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700"
                               x-text="stepNumber"
                               aria-hidden="true"></span>
-                        <textarea :value="step.instruction"
-                                  @input="setStepInstruction"
+                        <textarea :value="step.description"
+                                  @input="setStepDescription"
                                   placeholder="<?= $escaper->escapeHtmlAttr(__('Describe this step...')) ?>"
                                   aria-label="<?= $escaper->escapeHtmlAttr(__('Step description')) ?>"
                                   class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -282,9 +281,18 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     </div>
                 </template>
             </div>
+            <noscript>
+                <p class="mb-2 text-sm text-gray-700">
+                    <?= $escaper->escapeHtml(__('Adding steps needs JavaScript, which is turned off in this browser.')) ?>
+                </p>
+            </noscript>
             <button type="button"
                     @click="addStep"
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    disabled
+                    :disabled="addLocked"
+                    title="<?= $escaper->escapeHtmlAttr(__('Needs JavaScript; available once the page has loaded')) ?>"
+                    :title="addHint"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-blue-400 px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                 </svg>

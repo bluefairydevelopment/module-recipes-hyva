@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+#
+# pre-push for bluefairy/module-recipes-hyva.
+#
+# Ported from module-free-gift's .githooks/pre-push (origin/main c48caeb), the estate's reference
+# copy of the verdict-aware hook (M2MAP-986, M2MAP-993). Until this file existed this repository
+# had NO tracked pre-push hook at all: nothing stood between a red suite and a published tag.
+#
+# TWO JOBS, and both of them can refuse a push:
+#
+#   1. A BRANCH push must carry a CHANGELOG change. This repository is one package, so its
+#      changelog is CHANGELOG.md at the root; the rule matches any path ending in CHANGELOG.md,
+#      exactly as the reference does.
+#      Tags are skipped here: a tag names a commit already on the branch, so the "new commits"
+#      query is empty and this rule would reject every tag push.
+#
+#   2. A TAG push is allowed by a RECORDED VERDICT and by nothing else. The test server gates the
+#      tree being tagged on BOTH edition pairs (Open Source 2.4.9 + 2.4.8 and Adobe Commerce
+#      2.4.9 + 2.4.8) and records RIG_VERDICT: a file naming the gated TREE and both verdict
+#      lines. A tag push without one, with an unreadable one, with one for another tree, with
+#      only one pair GREEN, naming more than one tree, recording any RED run, or carrying more
+#      than one tag, is REFUSED, and the refusal says why. A tag is recognised by the remote ref
+#      too, so `git push origin HEAD:refs/tags/<v>` is a tag push.
+#
+# INSTALL: this file is tracked. One line per clone, once:
+#
+#     git config core.hooksPath .githooks
+#
+# Test/Unit/Package/TheReleaseGateIsArmedTest refuses the suite until that is done, so a clone
+# cannot forget.
+#
+# NOTHING HEAVY RUNS HERE (Jennifer, 2026-11-28: "nothing on local gates"). No phpunit, phpcs,
+# phpstan or composer run on the machine that types the push, and no local Magento install is
+# read: the suites run on the test server, on the PHP each Magento release supports. The Mac
+# does git.
+#
+# THE TREE, NOT THE COMMIT. A squash merge makes a new commit with an identical tree, so the
+# commit is the wrong thing to match on; the tree is what was actually gated.
+#
+# CONTROL: scripts/tests/test-pre-push-verdict.sh drives this hook the way git does and shows
+# it accepting a correct verdict and refusing for each reason it claims to refuse for. Re-run
+# it whenever this file changes; a release gate never seen to refuse is an untested instrument.
+#
+# NOT A SERVER-SIDE CONTROL. `git push --no-verify`, an unwired clone, or a tag made in GitHub's
+# UI all bypass it. It stops the honest mistake: tagging over a red suite without noticing.
+#
+# Neither this file nor its test ships: both are export-ignored in .gitattributes, and
+# Test/Unit/Package/TheArchiveAMerchantReceivesTest measures that on the real archive.
+
+set -u
+
+z40=0000000000000000000000000000000000000000
+has_commits=false
+changelog_updated=false
+tag_pushed=""
+tag_shas=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$z40" ] && continue
+
+    # A TAG IS WHAT LANDS ON THE REMOTE AS ONE. Classified by the REMOTE ref first: in
+    # `git push origin HEAD:refs/tags/1.5.0` the local ref is HEAD, so a hook that looked only at
+    # the local ref took a tag for a branch push and never asked for a verdict. Either side naming
+    # a tag makes it a tag.
+    tag_name=""
+    case "$remote_ref" in
+        refs/tags/*) tag_name="${remote_ref#refs/tags/}" ;;
+        *)
+            case "$local_ref" in
+                refs/tags/*) tag_name="${local_ref#refs/tags/}" ;;
+            esac
+            ;;
+    esac
+    if [ -n "$tag_name" ]; then
+        # EVERY tag, not the last one read: `git push --tags` can carry several.
+        tag_pushed="${tag_pushed} ${tag_name}"
+        tag_shas="${tag_shas} ${local_sha}"
+        continue
+    fi
+
+    has_commits=true
+
+    if [ "$remote_sha" = "$z40" ]; then
+        new_commits=$(git log --format="%H" "$local_sha" --not --remotes 2>/dev/null)
+        # ONE diff-tree PER COMMIT: given several commits at once, diff-tree compares them
+        # against each other instead of listing the files they touched (the reference hook's
+        # recorded scar).
+        changed=""
+        if [ -n "$new_commits" ]; then
+            for c in $new_commits; do
+                # --root, or a ROOT commit reports no files at all.
+                changed="${changed}$(git diff-tree --no-commit-id -r --root --name-only "$c")
+"
+            done
+            changed=$(echo "$changed" | sort -u)
+        fi
+    else
+        changed=$(git diff --name-only "$remote_sha" "$local_sha")
+    fi
+
+    if echo "$changed" | grep -qE '(^|/)CHANGELOG\.md$'; then
+        changelog_updated=true
+    fi
+done
+
+if $has_commits && ! $changelog_updated; then
+    echo "" >&2
+    echo "  Push rejected: CHANGELOG.md has not been updated." >&2
+    echo "  Add an entry to CHANGELOG.md for what this changes, and commit it." >&2
+    echo "" >&2
+    exit 1
+fi
+
+if [ -n "$tag_pushed" ]; then
+    root="$(git rev-parse --show-toplevel)"
+    cd "$root" || exit 1
+
+    # A tag is allowed by a RECORDED VERDICT, and by nothing else. Every refusal says why and
+    # ends in the same instruction; each has a control in scripts/tests/test-pre-push-verdict.sh.
+    refusal=""
+    want_tree=""
+    set -- $tag_shas
+    if [ "$#" -ne 1 ]; then
+        refusal="$# tags are being pushed (${tag_pushed# }); a recorded verdict vouches for one tree only, so push exactly one."
+    elif ! echo "${tag_pushed# }" | sed 's/^v//' | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
+        refusal="${tag_pushed# } is not a version (x.y.z); the package is gated at the tag version."
+    elif [ -z "${RIG_VERDICT:-}" ]; then
+        refusal="RIG_VERDICT is not set, so nothing vouches for this tree."
+    elif [ ! -r "$RIG_VERDICT" ]; then
+        refusal="RIG_VERDICT names $RIG_VERDICT, which cannot be read."
+    else
+        want_tree=$(git rev-parse "${1}^{tree}" 2>/dev/null || echo "")
+        got_tree=$(awk '$1 == "tree" { print $2; exit }' "$RIG_VERDICT")
+        # A verdict vouches for ONE tree, and a RED line anywhere in it is a red verdict. Reading
+        # only the first tree line, or counting only GREEN lines, let a file that also named
+        # another tree, or also recorded a RED run, pass.
+        trees=$(grep -c '^tree ' "$RIG_VERDICT" || true)
+        reds=$(grep -c 'VERDICT RED' "$RIG_VERDICT" || true)
+        pairs=$(grep -c '^verdict VERDICT GREEN (installs ' "$RIG_VERDICT" || true)
+        has_os=$(grep -c '^verdict VERDICT GREEN (installs 249 248)$' "$RIG_VERDICT" || true)
+        has_ee=$(grep -c '^verdict VERDICT GREEN (installs 249c 248c)$' "$RIG_VERDICT" || true)
+        if [ -z "$want_tree" ]; then
+            refusal="cannot resolve the tree of${tag_pushed}."
+        elif [ "$trees" != 1 ]; then
+            refusal="the verdict names ${trees} trees; a verdict vouches for exactly one."
+        elif [ "$got_tree" != "$want_tree" ]; then
+            refusal="the verdict is for tree ${got_tree:-<none>}, but${tag_pushed} is tree ${want_tree}; it does not vouch for what is being pushed."
+        elif [ "$has_os" != 1 ] || [ "$has_ee" != 1 ]; then
+            refusal="the verdict carries ${pairs} GREEN pair(s); a release needs both '249 248' and '249c 248c'."
+        elif [ "$reds" != 0 ]; then
+            refusal="the verdict records ${reds} VERDICT RED line(s); a red run anywhere in it refuses the release."
+        fi
+    fi
+
+    if [ -z "$refusal" ]; then
+        echo "pre-push: recorded verdict accepted for tree ${want_tree} - both edition pairs GREEN." >&2
+        sed -n 's/^verdict /  /p; s/^run /    run /p' "$RIG_VERDICT" >&2
+        exit 0
+    fi
+
+    echo "" >&2
+    echo "  Tag push refused: ${refusal}" >&2
+    echo "" >&2
+    echo "  A tag is a release, and a release is gated on the test server - never on this machine." >&2
+    echo "  Gate the tree being tagged on BOTH edition pairs (Open Source 249 + 248, then Adobe" >&2
+    echo "  Commerce 249c + 248c) with the gate command in the Developer Handbook:" >&2
+    echo "" >&2
+    echo "    gate both pairs, then RIG_VERDICT=<file> git push origin <tag>" >&2
+    echo "" >&2
+    exit 1
+fi
+
+exit 0

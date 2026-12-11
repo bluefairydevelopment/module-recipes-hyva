@@ -3,16 +3,11 @@
  *
  * Hyva reviews template — a real form, enhanced by an Alpine component.
  *
- * THE WHOLE "WRITE A REVIEW" UI USED TO BE INSIDE <template x-if>. There was no
- * <form> element in this file at all: `x-data="blueRecipeReview()"`, then
- * `<template x-if="submitted">` and `<template x-if="!submitted">` wrapping
- * everything. A <template> renders nothing until Alpine clones it, so wherever
- * Alpine did not run - and Hyva switches to the Alpine CSP build by itself when
- * script-src forbids eval, where a call and a `!` are both unevaluable - the
- * page showed no form, no broken control and no error. Nothing at all.
- *
- * SO THE FORM IS ORDINARY MARKUP IN A REAL <form method="post">, carrying the
- * form key, exactly like the Luma twin. The base package's review controller
+ * THE FORM IS ORDINARY MARKUP IN A REAL <form method="post">, carrying the
+ * form key, exactly like the Luma twin, so it is there whether or not Alpine
+ * runs (Hyva switches to the Alpine CSP build by itself when script-src forbids
+ * eval, where a call and a `!` are both unevaluable, and a <template> renders
+ * nothing until Alpine clones it). The base package's review controller
  * answers a non-XHR POST with a session message and a redirect, so a native
  * submit degrades correctly. Alpine only enhances what is already there:
  * x-show, a bound class, a disabled state and @submit.prevent. The thank-you
@@ -22,16 +17,14 @@
  * NO x-model ANYWHERE, AND THAT IS NOT A STYLE CHOICE. The CSP Alpine build
  * implements x-model by evaluating `<expression> = __placeholder`, which its
  * evaluator - a split on `.` and a walk down the scope - cannot resolve. So
- * x-model is dead under CSP, silently, and Hyva's own CSP theme uses it in zero
- * of its 320 templates: it binds `:value` and names a setter on @change
- * instead. Here the form itself is the model - submitReview() reads it with
- * FormData - so no per-field binding is needed at all.
+ * x-model does not work under CSP, silently; Hyva's own CSP theme binds
+ * `:value` and names a setter on @change instead. Here the form itself is the
+ * model - submitReview() reads it with FormData - so no per-field binding is
+ * needed at all.
  *
- * THE RATING IS FIVE REAL RADIOS IN A FIELDSET. It was five <button role="radio">
- * under a role="radiogroup", which gives five tab stops where the pattern wants
- * one with arrow-key navigation and a roving tabindex, and which submits nothing
- * without JavaScript. A native radio group is all of that for free, from the
- * browser, and it is what the Luma twin does.
+ * THE RATING IS FIVE REAL RADIOS IN A FIELDSET: one tab stop, arrow-key
+ * navigation and a value that submits without JavaScript, all from the
+ * browser, as in the Luma twin.
  *
  * @var \BlueFairy\Recipes\Block\Recipe\View $block
  * @var \Magento\Framework\Escaper $escaper
@@ -57,7 +50,9 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             submitUrl: <?= /* @noEscape */ json_encode($submitUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
             loading: false,
             submitted: false,
-            errors: {},
+            // Every key the markup reads is declared. The CSP build warns on, and will not
+            // render, a path that steps into undefined, so starting it as an empty object broke the messages.
+            errors: { nickname: '', rating: '', reviewText: '' },
             messages: {
                 nickname:   '<?= $escaper->escapeJs(__('Nickname is required.')) ?>',
                 rating:     '<?= $escaper->escapeJs(__('Please select a rating.')) ?>',
@@ -85,7 +80,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 return this.errors.reviewText ? 'border-red-400 focus:border-red-400 focus:ring-red-400' : '';
             },
             validate(data) {
-                this.errors = {};
+                this.errors = { nickname: '', rating: '', reviewText: '' };
                 if (!String(data.get('nickname') || '').trim()) {
                     this.errors.nickname = this.messages.nickname;
                 }
@@ -96,7 +91,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     this.errors.reviewText = this.messages.reviewText;
                 }
 
-                return Object.keys(this.errors).length === 0;
+                return !this.errors.nickname && !this.errors.rating && !this.errors.reviewText;
             },
             notify(message, type) {
                 window.dispatchEvent(new CustomEvent('notification', {

@@ -49,7 +49,7 @@ HTML LONG DESCRIPTION
 
     <h2>Requirements</h2>
     <ul>
-      <li>BlueFairy_Recipes ^1.3</li>
+      <li>BlueFairy_Recipes ^1.4</li>
       <li>Hyvä Theme (<code>hyva-themes/magento2-theme-module ^1.0</code>)</li>
       <li>Magento Open Source or Adobe Commerce 2.4.8 or 2.4.9</li>
       <li>PHP 8.3, 8.4 or 8.5</li>
