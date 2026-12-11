@@ -21,21 +21,43 @@ use PHPUnit\Framework\TestCase;
  * proved to exclude what they name (testTheShippedSetLeavesOutWhatGitattributesExportIgnores), and the archive test
  * beside this file holds the same rules against a real `git archive` where git is available.
  *
- * Narration of earlier behaviour in template comments is NOT swept here (module-recipes also sweeps that); this
- * package's templates still explain what they replaced, at length, and that is a separate piece of work.
+ * Narration of earlier behaviour in template comments is NOT swept here (module-recipes also sweeps that); the
+ * template headers of the drawer, list and reviews describe what the code does now.
  */
 class NoShippedFileCarriesWorkingNotesTest extends TestCase
 {
     /** A tracker key, less the standards documents name in the same shape; case-sensitive inside the /i pattern. */
     private const TRACKER_KEY = '(?-i:\\b(?!(?:UTF|SHA|PSR|OSL|AFL|ISO|RFC|PHP|CVE)-)[A-Z][A-Z0-9]{1,9}-\\d+\\b)';
 
-    private const WORKING_WORDS = '/' . self::TRACKER_KEY
-        . '|\\bM2MAP\\b|\\bBFDPROD\\b|\\bWPMAP\\b|\\bJennifer\\b'
-        . '|\\bcur(?:e[ds]?|ing)\\b|\\bplanted\\b|\\bspecimens?\\b|\\badversarial\\b'
-        . '|control that proves|\\bas controls\\b|\\bcarries controls\\b|\\bnew controls\\b|positive control'
-        . '|mutation-(?:proven|verified)|seen (?:red|to fail)|\\bround \\d+\\b|\\breview rounds?\\b'
-        . '|\\bmutants?\\b|\\bmutation\\b|\\bsweep\\b|measured, not assumed|\\bmeasured against\\b'
-        . '|\\/Users\\/|~\\/Sites|\\.worktrees|hyvatest|luma\\.bluefairy|\\brig\\b|\\bestate\\b|\\bbfd-/i';
+    /**
+     * The words we use while working, one alternative per entry, matched case-insensitively: module-recipes' list
+     * (ShippedDocsMatchTheCodeTest) plus "measured against", which this package's templates carried. Every entry has
+     * a specimen in WORKING_WORD_SPECIMENS that it alone matches (testThePatternSeesWorkingWordsAndNotMerchantWording).
+     */
+    private const WORKING_WORD_ALTERNATIVES = [
+        self::TRACKER_KEY, 'M2MAP\b', 'BFDPROD\b', 'WPMAP\b', '\bJennifer\b', '\bcur(?:e[ds]?|ing)\b', '\bplanted\b',
+        '\bspecimens?\b', '\badversarial\b', 'control that proves', '\bas controls\b', '\bcarries controls\b',
+        '\bnew controls\b', 'seen (?:red|to fail)', '\bround \d+\b', '\breview rounds?\b', '\bmutants?\b',
+        '\bmutation\b', '\bsweep\b', 'measured, not assumed', '\/Users\/', '~\/Sites', '\.worktrees', '\bGate [0-9]\b',
+        'positive control', 'hyvatest', 'luma\.bluefairy', '\bMeasured (?:on (?:the|a|this|module)\b|20\d\d)', '\brig\b',
+        '\bestate\b', '\bbfd-', '\bmeasured against\b',
+    ];
+
+    /** Each is matched by exactly one alternative above, so taking any alternative out leaves its specimen unseen. */
+    private const WORKING_WORD_SPECIMENS = [
+        'fixed (SEC-222)', 'M2MAP notes', 'see BFDPROD notes', 'WPMAP notes', 'Jennifer said', 'the CSP cure',
+        'curing one', 'a planted file', 'a specimen', 'an adversarial review', 'the control that proves it',
+        'kept as controls', 'carries controls', 'three new controls', 'seen red', 'seen to fail', 'round 3',
+        'review rounds', 'a mutant of the template', 'three mutants', 'a mutation of the rule', 'mutation-proven',
+        'a sweep now checks', 'Measured, not assumed: 47 entries', 'in /Users/x', 'in ~/Sites/x', 'a .worktrees path',
+        'Gate 2', 'a positive control', 'hyvatest', 'luma.bluefairy', 'Measured 2026', 'measured on the box',
+        'Measured on the store', 'on the rig', 'the estate', 'bfd-tools', 'Measured against the builds Hyva ships',
+    ];
+
+    private static function workingWords(): string
+    {
+        return '/' . implode('|', self::WORKING_WORD_ALTERNATIVES) . '/i';
+    }
 
     /** 31 files ship today; a collapse of the search space must fail, not pass quietly. */
     private const SHIPPED_FLOOR = 28;
@@ -134,7 +156,7 @@ class NoShippedFileCarriesWorkingNotesTest extends TestCase
             }
             $examined++;
             $contents = (string) file_get_contents(self::packageRoot() . '/' . $relative);
-            if (preg_match_all(self::WORKING_WORDS, $contents, $m)) {
+            if (preg_match_all(self::workingWords(), $contents, $m)) {
                 $hits[] = $relative . ': ' . implode(', ', array_unique($m[0]));
             }
         }
@@ -158,25 +180,35 @@ class NoShippedFileCarriesWorkingNotesTest extends TestCase
         }
     }
 
-    /** The pattern's control: each working phrase is seen, and ordinary merchant wording is not. */
+    /**
+     * The pattern's control. Every specimen is seen by exactly ONE alternative, so taking any alternative out of the
+     * list leaves its specimens unseen and this fails; every alternative has a specimen of its own, so one added
+     * without a specimen fails too. Merchant wording is seen by none.
+     */
     public function testThePatternSeesWorkingWordsAndNotMerchantWording(): void
     {
-        $working = ['M2MAP-1078', 'SEC-222', 'the CSP cure', 'curing one', 'it cured nothing', 'a planted specimen',
-            'a specimen for every rule', 'an adversarial review', 'the control that proves it', 'with the fixed form as controls',
-            'and carries controls: the glob', 'three new controls', 'a positive control', 'Measured on /Users/x',
-            'in ~/Sites/x', 'seen red', 'round 3', 'on the rig', 'the estate', 'bfd-rig', 'Jennifer said',
-            'a mutant of the template', 'three mutants', 'a mutation of the rule', 'a sweep now checks',
-            'Measured, not assumed: 47 entries', 'Measured against the builds Hyva ships',
-        ];
-        foreach ($working as $phrase) {
-            self::assertMatchesRegularExpression(self::WORKING_WORDS, $phrase, "the sweep cannot see: {$phrase}");
+        $seenBy = static fn (string $text): array => array_values(array_filter(
+            self::WORKING_WORD_ALTERNATIVES,
+            static fn (string $alternative): bool => preg_match('/' . $alternative . '/i', $text) === 1
+        ));
+        $owned = [];
+        foreach (self::WORKING_WORD_SPECIMENS as $specimen) {
+            self::assertSame(1, preg_match(self::workingWords(), $specimen), 'the sweep cannot see: ' . $specimen);
+            $by = $seenBy($specimen);
+            self::assertCount(1, $by, 'not exactly one alternative sees "' . $specimen . '": ' . implode(' , ', $by));
+            $owned[$by[0]] = true;
         }
+        self::assertSame(
+            [],
+            array_values(array_diff(self::WORKING_WORD_ALTERNATIVES, array_keys($owned))),
+            'an alternative with no specimen of its own'
+        );
         $merchant = ['Controls now bind :value', 'a control that stops working when script is refused',
             'security and privacy', 'an accurate count', 'procure the ingredients', 'UTF-8', 'SHA-256', 'PSR-12',
             'text-gray-600 and mt-2', 'a rigorous check', 'sweeping the old rows', 'measured in minutes',
         ];
         foreach ($merchant as $phrase) {
-            self::assertDoesNotMatchRegularExpression(self::WORKING_WORDS, $phrase, "the sweep refuses: {$phrase}");
+            self::assertSame(0, preg_match(self::workingWords(), $phrase), 'the sweep refuses merchant wording: ' . $phrase);
         }
     }
 }
