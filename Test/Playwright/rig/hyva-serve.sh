@@ -7,8 +7,11 @@
 #
 #   hyva-serve.sh setup <v> <base-tree> <hyva-tree>
 #                                          copy /var/www/m<v> to $PW_ROOT/hyva<v>, remove every bluefairy/* package,
-#                                          install bluefairy/module-recipes from <base-tree>/Recipes and this package
-#                                          from <hyva-tree>, with the base module's demo content, setup:install into
+#                                          install bluefairy/module-recipes from the PACKAGE ARCHIVE of
+#                                          <base-tree>/Recipes and this package from the package archive of
+#                                          <hyva-tree> (pw-lib.sh pw_package_archive: what git archive ships, so no
+#                                          untracked or export-ignored file reaches the store; extracted under
+#                                          $PW_ROOT/hyva<v>-packages), with the base module's demo content, setup:install into
 #                                          the sandbox database pwh<v>, guest submissions and reviews on, reindex, build both
 #                                          Hyvä themes' Tailwind CSS, then `mode strict`
 #   hyva-serve.sh mode <v> strict|plain    strict: store view "default" on Hyva/default-csp with the three strict
@@ -24,10 +27,12 @@
 #   hyva-serve.sh check-csp <v>            check the uploaded csp-page-cache tarball against its pinned commit and
 #                                          tar sha256, and nothing else
 #   hyva-serve.sh drop <v>                 under the box lock, stop; drop the database pwh<v>, its user and its
-#                                          OpenSearch indices (PW_OPENSEARCH, default http://127.0.0.1:9200), both
-#                                          password files, the copy, the extracted csp-page-cache and the scratch
-#                                          pw_drop_scratch lists (ms-playwright among it); exit 1 naming whatever it
-#                                          could not remove. Keeps e2e-runs/, src/ and rig-lib.sh
+#                                          OpenSearch indices one by one by name (PW_OPENSEARCH, default
+#                                          http://127.0.0.1:9200), both password files, the copy and its package
+#                                          archives, the extracted csp-page-cache, and the shared scratch
+#                                          pw_drop_scratch lists (ms-playwright among it) unless another store still
+#                                          exists; exit 1 naming whatever it could not remove. Keeps e2e-runs/, src/
+#                                          and rig-lib.sh
 #
 # <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
 # taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
@@ -43,6 +48,8 @@ usage() {
 case "$v" in 249|248) ;; *) usage ;; esac
 ROOT=${PW_ROOT:-$HOME/it-recipes-pw}
 C=$ROOT/hyva$v
+# The package archives this store is installed from and checked against (pw_package_archive), dropped with it.
+PKGS=$C-packages
 DB=pwh$v
 CONF=$HOME/.config/bluefairy
 P=php$(cat "$CONF/php-m$v")
@@ -114,11 +121,21 @@ try {
 PHP
 }
 
-place() {  # place <base-tree> <hyva-tree>: both packages exactly as they are in the trees (uncommitted edits too)
-    rsync -a --delete --exclude .git --exclude node_modules "$1/Recipes/" vendor/bluefairy/module-recipes/ || return 1
-    diff -rq -x .git -x node_modules "$1/Recipes" vendor/bluefairy/module-recipes || return 1
-    rsync -a --delete --exclude .git --exclude node_modules "$2/" vendor/bluefairy/module-recipes-hyva/ || return 1
-    diff -rq -x .git -x node_modules "$2" vendor/bluefairy/module-recipes-hyva || return 1
+# packages <base-tree> <hyva-tree>: both packages' archives (pw-lib.sh pw_package_archive: what git archive ships, so
+# no untracked or export-ignored file reaches the store), extracted under $PKGS for the path repositories.
+packages() {
+    pw_package_archive "$1" Recipes "$PKGS/module-recipes.tar" || return 1
+    pw_package_archive "$2" . "$PKGS/module-recipes-hyva.tar" || return 1
+    pw_place_package "$PKGS/module-recipes.tar" "$PKGS/module-recipes" || return 1
+    pw_place_package "$PKGS/module-recipes-hyva.tar" "$PKGS/module-recipes-hyva" || return 1
+}
+
+# placed: the store's vendor copies are exactly the two archives.
+placed() {
+    echo "vendor/bluefairy/module-recipes: $(pw_same_as_archive "$PKGS/module-recipes.tar" vendor/bluefairy/module-recipes)"
+    echo "vendor/bluefairy/module-recipes-hyva: $(pw_same_as_archive "$PKGS/module-recipes-hyva.tar" vendor/bluefairy/module-recipes-hyva)"
+    pw_same_as_archive "$PKGS/module-recipes.tar" vendor/bluefairy/module-recipes > /dev/null || return 1
+    pw_same_as_archive "$PKGS/module-recipes-hyva.tar" vendor/bluefairy/module-recipes-hyva > /dev/null || return 1
     $P -d memory_limit=-1 /usr/local/bin/composer dump-autoload --no-interaction
 }
 
@@ -146,34 +163,45 @@ tailwind() {  # both themes, so `mode` can switch without a rebuild
 # layer is not promised to be). Then it is installed through a path repository, like the two Recipes packages, and
 # recorded in each run's summary.txt. `check-csp <v>` runs the two checks alone. To move the pin, change both values
 # together, after reading the new commit's diff.
-CSP_PAGE_CACHE_REF=${CSP_PAGE_CACHE_REF:-dd75784d343828dfd4a565fa895ca0ba570b4006}
-CSP_PAGE_CACHE_TAR_SHA256=${CSP_PAGE_CACHE_TAR_SHA256:-59305ef32ac07b8036b315df068518e2d8625bdaca19b40adf24160a6f0d2819}
+#
+# THE PINS ARE CONSTANTS, not environment defaults: an override in the environment would install another commit while
+# the record still read "as pinned". Only the tarball's PATH can be given (CSP_PAGE_CACHE_TARBALL).
+readonly CSP_PAGE_CACHE_REF=dd75784d343828dfd4a565fa895ca0ba570b4006
+readonly CSP_PAGE_CACHE_TAR_SHA256=59305ef32ac07b8036b315df068518e2d8625bdaca19b40adf24160a6f0d2819
 CSP_PAGE_CACHE_TARBALL=${CSP_PAGE_CACHE_TARBALL:-$ROOT/src/csp-page-cache.tar.gz}
 CSP_SRC=$ROOT/csp-page-cache-m$v
 
 # csp_page_cache_verify: the uploaded tarball is the pinned commit, byte for byte. Prints why when it is not.
+#
+# DECOMPRESSED ONCE, to $CSP_SRC.tar, and every check reads that file, and csp_page_cache extracts from it: what was
+# checked is what gets installed, whatever the .gz on disk does in between. On success sets CSP_VERIFIED_COMMIT and
+# CSP_VERIFIED_SHA256 and leaves $CSP_SRC.tar for the caller; on a refusal removes it.
 csp_page_cache_verify() {
-    local got sum
-    [[ "$CSP_PAGE_CACHE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "CSP_PAGE_CACHE_REF must be a full commit sha" >&2; return 1; }
+    local got sum tar=$CSP_SRC.tar
+    CSP_VERIFIED_COMMIT=; CSP_VERIFIED_SHA256=
     [ -f "$CSP_PAGE_CACHE_TARBALL" ] || { echo "no $CSP_PAGE_CACHE_TARBALL: upload it first (README.md, section 1)" >&2; return 1; }
+    rm -f "$tar"
+    gzip -dc "$CSP_PAGE_CACHE_TARBALL" > "$tar" 2>/dev/null \
+        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL is not a gzip file" >&2; rm -f "$tar"; return 1; }
     # || got= : a file that is not a git archive makes get-tar-commit-id fail, and under setup's set -e that would end
     # the script before the refusal below could say why.
-    got=$(gzip -dc "$CSP_PAGE_CACHE_TARBALL" | git get-tar-commit-id) || got=
+    got=$(git get-tar-commit-id < "$tar") || got=
     [ "$got" = "$CSP_PAGE_CACHE_REF" ] \
-        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL is commit ${got:-unknown (no git archive commit id)}, not $CSP_PAGE_CACHE_REF" >&2; return 1; }
-    sum=$(gzip -dc "$CSP_PAGE_CACHE_TARBALL" | sha256sum | cut -d' ' -f1) || sum=
+        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL is commit ${got:-unknown (no git archive commit id)}, not $CSP_PAGE_CACHE_REF" >&2; rm -f "$tar"; return 1; }
+    sum=$(sha256sum < "$tar" | cut -d' ' -f1) || sum=
     [ "$sum" = "$CSP_PAGE_CACHE_TAR_SHA256" ] \
-        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL carries commit $got but its content is sha256 ${sum:-unknown}, not the pinned $CSP_PAGE_CACHE_TAR_SHA256" >&2; return 1; }
+        || { echo "REFUSED: $CSP_PAGE_CACHE_TARBALL carries commit $got but its content is sha256 ${sum:-unknown}, not the pinned $CSP_PAGE_CACHE_TAR_SHA256" >&2; rm -f "$tar"; return 1; }
+    CSP_VERIFIED_COMMIT=$got; CSP_VERIFIED_SHA256=$sum
     echo "csp-page-cache tarball: commit $got, tar sha256 $sum (both as pinned)"
 }
 
 csp_page_cache() {
-    local got
     csp_page_cache_verify || return 1
-    got=$CSP_PAGE_CACHE_REF
     rm -rf "$CSP_SRC" && mkdir -p "$CSP_SRC" || return 1
-    tar -xzf "$CSP_PAGE_CACHE_TARBALL" -C "$CSP_SRC" --strip-components=1 || return 1
-    echo "$got" > "$CSP_SRC.commit"
+    tar -xf "$CSP_SRC.tar" -C "$CSP_SRC" --strip-components=1 || return 1
+    rm -f "$CSP_SRC.tar"
+    # What was verified, for summary.txt: written only here, after both checks passed.
+    printf 'commit=%s\nsha256=%s\n' "$CSP_VERIFIED_COMMIT" "$CSP_VERIFIED_SHA256" > "$CSP_SRC.commit" || return 1
     $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-csp-page-cache \
         "{\"type\":\"path\",\"url\":\"$CSP_SRC\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-csp-page-cache\":\"1.0.0\"}}}" || return 1
     $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction "bluefairy/module-csp-page-cache:1.0.0" || return 1
@@ -181,14 +209,23 @@ csp_page_cache() {
     echo "bluefairy/module-csp-page-cache: $(csp_page_cache_installed)"
 }
 
-# What the copy holds, for summary.txt: the commit its tarball carried, and whether vendor/ still matches it.
+# What the copy holds, for summary.txt: the commit and tar sha256 that csp_page_cache verified (read back from
+# $CSP_SRC.commit, not from the pins), and whether vendor/ still matches the extraction.
 csp_page_cache_installed() {
-    local commit
-    commit=$(cat "$CSP_SRC.commit" 2>/dev/null) || { echo "not installed by this script"; return 0; }
-    if diff -rq "$CSP_SRC" "$C/vendor/bluefairy/module-csp-page-cache" > /dev/null 2>&1; then
-        echo "1.0.0 from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit (tarball commit id and tar sha256 $CSP_PAGE_CACHE_TAR_SHA256 checked), identical to the store's vendor copy"
+    local commit sum checked
+    [ -s "$CSP_SRC.commit" ] || { echo "not installed by this script"; return 0; }
+    commit=$(sed -n 's/^commit=//p' "$CSP_SRC.commit")
+    sum=$(sed -n 's/^sha256=//p' "$CSP_SRC.commit")
+    [ -n "$commit" ] || commit="unknown (no commit line in $CSP_SRC.commit)"
+    if [ -n "$sum" ]; then
+        checked="tarball commit id and tar sha256 $sum checked"
     else
-        echo "WARNING: the store's vendor copy DIFFERS from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit"
+        checked="sha256 not checked"
+    fi
+    if diff -rq "$CSP_SRC" "$C/vendor/bluefairy/module-csp-page-cache" > /dev/null 2>&1; then
+        echo "1.0.0 from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit ($checked), identical to the store's vendor copy"
+    else
+        echo "WARNING: the store's vendor copy DIFFERS from github.com/bluefairydevelopment/module-csp-page-cache at commit $commit ($checked)"
     fi
 }
 
@@ -240,13 +277,14 @@ setup)
     pk=$(python3 -c 'import json;print(" ".join(k for k in json.load(open("composer.json")).get("require",{}) if k.startswith("bluefairy/")))')
     echo "removing: $pk"
     [ -z "$pk" ] || $P -d memory_limit=-1 /usr/local/bin/composer remove --no-interaction $pk
+    packages "$BASE" "$HYVA"
     $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-recipes \
-        "{\"type\":\"path\",\"url\":\"$BASE/Recipes\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes\":\"$VER\"}}}"
+        "{\"type\":\"path\",\"url\":\"$PKGS/module-recipes\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes\":\"$VER\"}}}"
     $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-recipes-hyva \
-        "{\"type\":\"path\",\"url\":\"$HYVA\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes-hyva\":\"$HVER\"}}}"
+        "{\"type\":\"path\",\"url\":\"$PKGS/module-recipes-hyva\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes-hyva\":\"$HVER\"}}}"
     $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction \
         "bluefairy/module-recipes:$VER" "bluefairy/module-recipes-hyva:$HVER" "hyva-themes/magento2-default-theme:^1.5"
-    place "$BASE" "$HYVA"
+    placed
     csp_page_cache
     pw_db_user "$DB"
     sudo mariadb <<< "DROP DATABASE IF EXISTS $DB; CREATE DATABASE $DB;"
@@ -310,13 +348,20 @@ test)
     csp=$(sudo mariadb -N "$DB" <<< "SELECT CONCAT(path, '=', value) FROM core_config_data WHERE path LIKE 'csp/%'
         ORDER BY path" | tr '\n' ' ')
     if [ "$MODE" = strict ]; then label=hyva-strict; name="Hyva strict CSP"; else label=hyva-permissive; name="Hyva permissive (no CSP)"; fi
-    # The store's installed copies against the trees (Test/Playwright left out: the specs run from the tree).
-    same() { diff -rq -x .git -x node_modules -x Playwright "$1" "$2" > /dev/null && echo "identical to the store's vendor copy" \
-        || echo "WARNING: DIFFERS from the store's vendor copy (setup was run from another tree)"; }
-    tested="the source tree $HYVA (bluefairy/module-recipes-hyva $HVER), NOT a zip: $(same "$HYVA" "$C/vendor/bluefairy/module-recipes-hyva")"
+    # The store's installed copies against the package archives of the trees under test: what a merchant would
+    # install from them, so an untracked or export-ignored file in a tree cannot pass as tested.
+    same() {  # same <tree> <sub|.> <name> <vendor dir>
+        local out
+        if out=$(pw_package_archive "$1" "$2" "$PKGS/tested-$3.tar" 2>&1); then
+            echo "the store's copy is $(pw_same_as_archive "$PKGS/tested-$3.tar" "$4")"
+        else
+            echo "WARNING: no package archive of the tree, so the store's copy is unverified: $out"
+        fi
+    }
+    tested="the package archive of $HYVA (git archive of its tracked files; bluefairy/module-recipes-hyva $HVER): $(same "$HYVA" . hyva "$C/vendor/bluefairy/module-recipes-hyva")"
     if [ -n "${E2E_BASE_TREE:-}" ]; then
         base_rev=$(sed -n 's/^commit=//p' "$E2E_BASE_TREE/.e2e-revision" 2>/dev/null)
-        tested="$tested; bluefairy/module-recipes $VER from the source tree $E2E_BASE_TREE/Recipes at ${base_rev:-an unrecorded commit}: $(same "$E2E_BASE_TREE/Recipes" "$C/vendor/bluefairy/module-recipes")"
+        tested="$tested; bluefairy/module-recipes $VER, the package archive of $E2E_BASE_TREE/Recipes at ${base_rev:-an unrecorded commit}: $(same "$E2E_BASE_TREE" Recipes base "$C/vendor/bluefairy/module-recipes")"
     else
         tested="$tested; bluefairy/module-recipes: the copy placed at setup (set E2E_BASE_TREE to record its tree)"
     fi
@@ -325,18 +370,19 @@ test)
     # a pipe (a pipeline's status is the last command's).
     BFD_HYVA_CSP_BASE_URL="http://127.0.0.1:$PORT" RECIPES_CSP_MODE="$MODE" npx playwright test "$@" > "$E2E_RUN_DIR/log.txt" 2>&1
     rc=$?
+    PW_E2E_EXIT=1
     E2E_REPO_NAME="module-recipes-hyva (bluefairy/module-recipes-hyva $HVER)" pw_e2e_end "$rc" "$label" \
         "$name: ${theme:-unknown} on store view default, CSP rows: ${csp:-none}; m$v copy, developer mode" \
         "$C" "$P" "$tested" \
-        "hyva-serve.sh test $v $HYVA $MODE${*:+ $*}  ->  npx playwright test${*:+ $*} (in $HYVA/Test/Playwright, PW_ROOT=$ROOT)" \
-        || { [ "$rc" = 0 ] && rc=1; }
-    # Playwright's status, or 1 when it said 0 but the verdict is RED (no results.json, nothing counted).
-    exit "$rc"
+        "hyva-serve.sh test $v $HYVA $MODE${*:+ $*}  ->  npx playwright test${*:+ $*} (in $HYVA/Test/Playwright, PW_ROOT=$ROOT)"
+    # The status summary.txt records as "Script exit": Playwright's, or 1 when it said 0 but the verdict is RED.
+    exit "$PW_E2E_EXIT"
     ;;
 check-csp)
     # The uploaded csp-page-cache tarball against the pins, without building anything (setup runs the same checks).
     set -e
     csp_page_cache_verify
+    rm -f "$CSP_SRC.tar"
     ;;
 drop)
     # The lock FIRST: another command holding it may be using this store.
@@ -347,15 +393,15 @@ drop)
     # not remove something says so and exits non-zero.
     failed=
     sudo mariadb <<< "DROP DATABASE IF EXISTS $DB; DROP USER IF EXISTS '$DB'@'localhost';" || failed="$failed database-and-user"
-    curl -sf -X DELETE "${PW_OPENSEARCH:-http://127.0.0.1:9200}/${DB}_*" > /dev/null || failed="$failed opensearch-indices"
-    rm -rf "${C:?}" "${CSP_SRC:?}" "$CSP_SRC.commit" || failed="$failed copy"
+    pw_drop_indices "$DB" || failed="$failed opensearch-indices"
+    rm -rf "${C:?}" "${PKGS:?}" "${CSP_SRC:?}" "$CSP_SRC.commit" "$CSP_SRC.tar" || failed="$failed copy"
     rm -f "${CONF:?}/db-${DB:?}.pass" "${CONF:?}/${DB:?}-admin.pass" || failed="$failed password-files"
-    pw_drop_scratch
+    pw_drop_scratch || failed="$failed scratch"
     if [ -n "$failed" ]; then
         echo "drop INCOMPLETE for $DB, could not remove:$failed" >&2
         exit 1
     fi
-    echo "dropped $C, database and user $DB, its indices, password files and scratch; kept $ROOT/e2e-runs, $ROOT/src and $ROOT/rig-lib.sh"
+    echo "dropped $C, database and user $DB, its indices, package archives and password files (the shared scratch as said above); kept $ROOT/e2e-runs, $ROOT/src and $ROOT/rig-lib.sh"
     ;;
 *)
     usage

@@ -12,7 +12,8 @@ It runs twice against the same store: once in `strict` mode (`Hyva/default-csp`,
 
 Everything runs ON the test rig (never on a developer machine, never against a served, shared or live store).
 `rig/hyva-serve.sh` copies `/var/www/m<v>` into `~/it-recipes-pw/hyva<v>`, replaces every `bluefairy/*` package with
-`bluefairy/module-recipes` and this package from the trees you name (plus `bluefairy/module-csp-page-cache`, as the
+`bluefairy/module-recipes` and this package from the package archives of the trees you name (what `git archive`
+ships, so an untracked or export-ignored file in a tree never reaches the store; plus `bluefairy/module-csp-page-cache`, as the
 served strict store has it: from its GitHub repository at the commit pinned in `CSP_PAGE_CACHE_REF`, checked and
 recorded in each run's `summary.txt`; the base stores carry no `bluefairy/*`), installs it with the base module's demo
 content into its own database `pwh<v>`, and builds both Hyvä themes' Tailwind CSS. The served install and its
@@ -42,6 +43,24 @@ reports it), giving `src/hyva` or `src/tree`:
 { echo "commit=$(git rev-parse HEAD)"; echo "tree=$(git rev-parse 'HEAD^{tree}')"; git status --porcelain --untracked-files=no | sed 's/^/changed=/'; } | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva/.e2e-revision'
 ```
 
+Then each package as a merchant would receive it, beside its tree as `<tree>.package.tar`: `git archive` over a
+snapshot of the tracked files (`git stash create`, so a tracked edit is in it and an untracked file is not), which
+also leaves out whatever `.gitattributes` export-ignores. From this repository's root:
+
+```
+S=$(git stash create); git archive --format=tar "${S:-HEAD}" | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/hyva.package.tar'
+```
+
+and from `bluefairy/module-recipes`' root (its package is the `Recipes/` directory):
+
+```
+S=$(git stash create); git archive --format=tar "${S:-HEAD}:Recipes" | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/tree.package.tar'
+```
+
+`setup` refuses an archive in which any file differs from the same file in the uploaded tree, installs the store
+from the two archives, and checks the store's copies are exactly them; every `test` records it again. A tree that
+is itself a git checkout needs no archive: the scripts make it there the same way.
+
 and:
 
 ```
@@ -56,7 +75,11 @@ gh api repos/bluefairydevelopment/module-csp-page-cache/tarball/dd75784d343828df
 ```
 
 `setup` refuses a tarball that is not that commit, or whose content differs from the pinned sha256 of the uncompressed
-tar (`CSP_PAGE_CACHE_TAR_SHA256`): the commit id is only a header, the sha256 is the content. To check an upload without
+tar (`CSP_PAGE_CACHE_TAR_SHA256`): the commit id is only a header, the sha256 is the content. It decompresses the
+tarball once, checks both on that one tar, and extracts from that same file. Both pins are `readonly` constants in
+`hyva-serve.sh`, not settings: to move to another commit, change them there (only the tarball's path,
+`CSP_PAGE_CACHE_TARBALL`, can be given). `setup` writes the verified commit and sha256 beside the extracted copy, and
+each run's `summary.txt` prints them (or "sha256 not checked" for a copy that has none). To check an upload without
 building anything:
 
 ```
@@ -85,16 +108,27 @@ at `$E2E_RUN_DIR` if you set it, else `~/it-recipes-pw/e2e-runs/<UTC stamp>-<sha
 
 | | |
 | :--- | :--- |
-| `summary.txt` | the command, commit and git tree, what was tested (the source trees, and says so), the install (Magento version, edition, PHP), the mode with the store view's theme and CSP rows, UTC start and finish, **Playwright's own exit status**, and passed, failed, flaky and skipped out of the total |
+| `summary.txt` | the command, commit and git tree, what was tested (the package archives of the trees, and whether the store's copies are exactly them), the csp-page-cache commit and sha256, the install (Magento version, edition, PHP), the mode with the store view's theme and CSP rows, UTC start and finish, **Playwright's own exit status**, passed, failed, flaky and skipped out of the total, the verdict, and **the script's own exit status** |
 | `log.txt` | the full console output |
 | `report/` | the HTML report (`open: 'never'`) and `results.json` |
 | `screenshots/` | one per test (`screenshot: 'on'`, so a passing run has them too), named `<spec>-<step>-<theme>.png` (`hyva-strict` or `hyva-permissive`) by `run-folder.js` |
 
-The exit status is read with `rc=$?` straight after Playwright, whose output goes to `log.txt`; `test` exits with it.
-After each `test`, copy its folder to the Mac **before** stopping the rig (on the Mac):
+The exit status is read with `rc=$?` straight after Playwright, whose output goes to `log.txt`. `test` exits with
+Playwright's status, or with 1 when Playwright said 0 but the verdict is RED (no `results.json`, nothing counted), and
+`summary.txt` records that as "Script exit". After each `test`, copy its folder to the Mac **before** stopping the rig
+(on the Mac):
 
 ```
 RUN=$($RIG_HOME/bin/rig ssh 'cat ~/it-recipes-pw/e2e-runs/LATEST') && D=~/Sites/.worktrees/e2e-runs/recipes-hyva/$(basename "$RUN") && mkdir -p "$D" && $RIG_HOME/bin/rig ssh "tar -C '$RUN' -czf - ." | tar -xzf - -C "$D" && cat "$D/summary.txt"
+```
+
+`specs/99-one-run-folder.spec.js` checks that Playwright's workers write into the run folder the runner chose. `test`
+hands every process the folder through `E2E_RUN_DIR`, where the check could not fail, so there it is **skipped** (it
+counts as one skipped test). It runs, and can fail, with the variable unset (no store needed; it leaves a folder under
+`e2e-runs/` in the tree, which the line removes):
+
+```
+$RIG_HOME/bin/rig ssh 'cd ~/it-recipes-pw/src/hyva/Test/Playwright && env -u E2E_RUN_DIR BFD_HYVA_CSP_BASE_URL=http://127.0.0.1:5249 RECIPES_CSP_MODE=strict PLAYWRIGHT_BROWSERS_PATH=$HOME/it-recipes-pw/ms-playwright npx --no-install playwright test specs/99-one-run-folder.spec.js --reporter=list; rc=$?; rm -rf e2e-runs; exit $rc'
 ```
 
 ## 4. Stop and remove
@@ -103,10 +137,12 @@ RUN=$($RIG_HOME/bin/rig ssh 'cat ~/it-recipes-pw/e2e-runs/LATEST') && D=~/Sites/
 $RIG_HOME/bin/rig ssh 'S=~/it-recipes-pw/src; bash $S/hyva/Test/Playwright/rig/hyva-serve.sh drop 249'
 ```
 
-`drop` takes the box lock, stops the store and removes everything `setup` and `test` made on the box: the database
-`pwh<v>` and its user, its OpenSearch indices, both password files, the copy, the extracted csp-page-cache, the
-generated PHP, the Playwright browser build (`ms-playwright`) and the lock logs. If any of those fails it says which and
-exits 1. It keeps `e2e-runs/` (copy the run folders to the Mac first, section 3), `src/` and `rig-lib.sh`; once the run
+`drop` takes the box lock, stops the store and removes everything `setup` and `test` made for it: the database
+`pwh<v>` and its user, its OpenSearch indices (listed by prefix, then deleted one by one by name), both password files,
+the copy and its package archives (`hyva<v>-packages`), and the extracted csp-page-cache with its record. The scratch
+every store in `~/it-recipes-pw` shares (the generated PHP, the Playwright browser build `ms-playwright` and the lock
+logs) goes too, unless another store still exists (an `rc<v>` or `hyva<v>` copy here, or any `pwr`/`pwh` database on
+the box); then `drop` keeps it and says which stores it saw. If any removal fails it says which and exits 1. It keeps `e2e-runs/` (copy the run folders to the Mac first, section 3), `src/` and `rig-lib.sh`; once the run
 folders are on the Mac, remove `~/it-recipes-pw` itself.
 
 ## 5. Two sessions on one box

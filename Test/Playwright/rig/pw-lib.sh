@@ -122,6 +122,10 @@ pw_e2e_end() {
     t() { printf '%s\n' "$totals" | sed -n "s/^$1=//p"; }
     verdict=RED
     [ "$rc" = 0 ] && [ "$trc" = 0 ] && [ "$(t failed)" = 0 ] && verdict=GREEN
+    # The calling script's own exit status, recorded here and exited with by the caller: Playwright's, or 1 when
+    # Playwright said 0 but the verdict is RED (no results.json, nothing counted).
+    PW_E2E_EXIT=$rc
+    [ "$verdict" = GREEN ] || [ "$rc" != 0 ] || PW_E2E_EXIT=1
     {
         echo "Run folder:    $E2E_RUN_DIR"
         echo "Command:       $command"
@@ -146,6 +150,7 @@ pw_e2e_end() {
             printf '%s\n' "$totals" | sed 's/^/  /'
         fi
         echo "Verdict:       $verdict"
+        echo "Script exit:   $PW_E2E_EXIT (the test command's own exit status: Playwright's, or 1 on a RED verdict)"
     } > "$E2E_RUN_DIR/summary.txt"
     # Playwright's own working folder: the screenshots are in screenshots/ and the HTML report holds its copies of
     # every attachment, so the run folder keeps only what the handbook lists.
@@ -153,8 +158,73 @@ pw_e2e_end() {
     cat "$E2E_RUN_DIR/log.txt"
     echo "----- $E2E_RUN_DIR/summary.txt"
     cat "$E2E_RUN_DIR/summary.txt"
-    # The caller exits non-zero on a RED verdict even when Playwright returned 0 (no results, nothing counted).
+    # The caller exits with $PW_E2E_EXIT, the status summary.txt records.
     [ "$verdict" = GREEN ]
+}
+
+# THE STORE GETS WHAT SHIPS, AND NOTHING ELSE. A merchant installs the package archive (`git archive`, which leaves out
+# untracked files and whatever .gitattributes export-ignores); the store under test gets exactly that archive, so a
+# file the tree holds but the archive does not - an untracked file, a test, .e2e-revision - can never reach the store
+# while the run record calls the tree clean.
+#
+#   pw_package_archive <repo-tree> <sub|.> <out.tar>
+#       <out.tar> becomes the package archive of <repo-tree> (of its <sub> directory, or of the root for "."):
+#       in a git checkout, `git archive` of a snapshot of the tracked working tree (`git stash create`, so a tracked
+#       edit is in it and an untracked file is not); in a tree uploaded without .git, the <repo-tree>.package.tar the
+#       README's upload step made the same way on the Mac. Either way every file in it must be byte-identical to the
+#       same file in the tree, so an archive of another commit is refused.
+#   pw_place_package <archive.tar> <dir>   <dir> becomes exactly the archive's contents
+#   pw_same_as_archive <archive.tar> <dir> prints whether <dir> holds exactly the archive's files; status 0 if so
+pw_package_archive() {
+    local repo=$1 sub=$2 out=$3 top snap src tmp bad n
+    src=$repo; [ "$sub" = . ] || src=$repo/$sub
+    top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || top=
+    if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$repo" && pwd -P)" ]; then
+        echo "REFUSED: $repo is inside the git checkout $top but is not its top (README section 1)" >&2
+        return 2
+    fi
+    mkdir -p "$(dirname "$out")" || return 1
+    if [ -n "$top" ]; then
+        snap=$(git -C "$repo" stash create) || return 1
+        snap=${snap:-HEAD}
+        if [ "$sub" = . ]; then
+            git -C "$repo" archive --format=tar "$snap" > "$out" || return 1
+        else
+            git -C "$repo" archive --format=tar "$snap:$sub" > "$out" || return 1
+        fi
+    elif [ -s "$repo.package.tar" ]; then
+        cp "$repo.package.tar" "$out" || return 1
+    else
+        echo "REFUSED: $repo has no .git and there is no $repo.package.tar beside it (README section 1)" >&2
+        return 2
+    fi
+    tmp=$(mktemp -d) || return 1
+    tar -xf "$out" -C "$tmp" || { rm -rf "$tmp"; return 1; }
+    n=$(cd "$tmp" && find . -type f | wc -l)
+    bad=$(cd "$tmp" && find . -type f | while read -r f; do cmp -s "$f" "$src/$f" || printf ' %s' "${f#./}"; done)
+    rm -rf "$tmp"
+    if [ "$n" -lt 1 ] || [ -n "$bad" ]; then
+        echo "REFUSED: the package archive for $src is not this tree's (files: $n; differ or missing in the tree:$bad)" >&2
+        return 2
+    fi
+    echo "package archive: $out, $n files, each identical to $src"
+}
+
+pw_place_package() {
+    rm -rf "${2:?}" && mkdir -p "$2" && tar -xf "$1" -C "$2"
+}
+
+pw_same_as_archive() {
+    local tmp r n
+    tmp=$(mktemp -d) || { echo "WARNING: could not compare with the package archive"; return 1; }
+    n=$(tar -tf "$1" | grep -vc '/$')
+    if tar -xf "$1" -C "$tmp" && diff -rq "$tmp" "$2" > /dev/null 2>&1; then
+        echo "identical to the package archive ($n files)"; r=0
+    else
+        echo "WARNING: DIFFERS from the package archive ($n files): $(diff -rq "$tmp" "$2" 2>&1 | head -3 | tr '\n' ';')"; r=1
+    fi
+    rm -rf "$tmp"
+    return $r
 }
 
 # pw_stop_server <port>: the store's php -S on 127.0.0.1:<port> and nothing else. The pattern ends at the port, so
@@ -164,16 +234,57 @@ pw_stop_server() {
     return 0
 }
 
-# pw_drop_scratch: what setup and test leave in $PW_ROOT besides the store: the generated PHP, the Playwright browser
-# build, and the lock logs under runs/ (all but the running command's own, $RUN). KEPT ON PURPOSE: e2e-runs/ (the run
-# folders, which the README copies to the Mac before anything is dropped), src/ (the uploaded trees) and rig-lib.sh.
-# Remove $PW_ROOT itself once the run folders are on the Mac.
-pw_drop_scratch() {
-    local root=${PW_ROOT:-$HOME/it-recipes-pw} d
-    rm -f "$root/setup-install.php" "$root/make-product.php"
-    rm -rf "$root/ms-playwright"
-    for d in "$root"/runs/*; do
-        [ -e "$d" ] && [ "$d" != "${RUN:-}" ] && rm -rf "$d"
+# pw_drop_indices <prefix>: the store's OpenSearch indices (setup:install's --opensearch-index-prefix), deleted ONE BY
+# ONE BY NAME: listed by prefix, then a DELETE per exact name. A wildcard DELETE is refused by a cluster with
+# action.destructive_requires_name set, and an exact name cannot reach an index the listing did not show. Status 1
+# when the listing or any delete failed (PW_OPENSEARCH, default http://127.0.0.1:9200).
+pw_drop_indices() {
+    local os=${PW_OPENSEARCH:-http://127.0.0.1:9200} prefix=$1 names name failed=0
+    names=$(curl -sf "$os/_cat/indices/${prefix}_*?h=index") || return 1
+    for name in $names; do
+        case "$name" in "${prefix}"_*) ;; *) failed=1; continue ;; esac
+        curl -sf -X DELETE "$os/$name" > /dev/null || failed=1
     done
-    return 0
+    return $failed
+}
+
+# pw_other_stores: every other throwaway store that may still use the shared scratch: a store copy in $PW_ROOT
+# (rc<v>/, hyva<v>/) and any pwr<v> or pwh<v> database on the box (another session's, with its own PW_ROOT, counts).
+# Run after the dropped store's own copy and database are gone. Prints them, space-separated; nothing when none.
+pw_other_stores() {
+    local root=${PW_ROOT:-$HOME/it-recipes-pw} d out= dbs
+    for d in "$root"/rc[0-9]* "$root"/hyva[0-9]*; do
+        case "$d" in *-packages) continue ;; esac
+        [ -d "$d" ] && out="$out ${d##*/}"
+    done
+    # A database list that cannot be read is not an empty one: say so, which keeps the scratch.
+    dbs=$(sudo mariadb -N <<< 'SHOW DATABASES') || { printf '%s' "$out unknown(the-database-list-could-not-be-read)" | xargs; return 0; }
+    out="$out $(printf '%s\n' "$dbs" | grep -E '^pw[rh][0-9]+c?$' | tr '\n' ' ')"
+    printf '%s' "$out" | xargs
+}
+
+# pw_drop_scratch: what setup and test leave in $PW_ROOT besides the store, and which every store there shares: the
+# generated PHP, the Playwright browser build, and the lock logs under runs/ (all but the running command's own, $RUN).
+# NOT while another store exists (pw_other_stores): it may be mid-setup or mid-run on them, so they are kept and the
+# drop says so. KEPT ON PURPOSE: e2e-runs/ (the run folders, which the README copies to the Mac before anything is
+# dropped), src/ (the uploaded trees) and rig-lib.sh. Remove $PW_ROOT itself once the run folders are on the Mac.
+# Status 1 when a removal failed, so drop can name it.
+pw_drop_scratch() {
+    local root=${PW_ROOT:-$HOME/it-recipes-pw} d others failed=0
+    others=$(pw_other_stores)
+    if [ -n "$others" ]; then
+        echo "kept the shared scratch (setup-install.php, make-product.php, ms-playwright, runs/): other stores exist: $others"
+        return 0
+    fi
+    rm -f "$root/setup-install.php" "$root/make-product.php" || failed=1
+    rm -rf "$root/ms-playwright" || failed=1
+    for d in "$root"/runs/*; do
+        if [ -e "$d" ] && [ "$d" != "${RUN:-}" ]; then
+            rm -rf "$d" || failed=1
+        fi
+    done
+    for d in "$root/setup-install.php" "$root/make-product.php" "$root/ms-playwright"; do
+        [ -e "$d" ] && failed=1
+    done
+    return $failed
 }
