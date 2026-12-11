@@ -12,8 +12,9 @@ It runs twice against the same store: once in `strict` mode (`Hyva/default-csp`,
 
 Everything runs ON the test rig (never on a developer machine, never against a served, shared or live store).
 `rig/hyva-serve.sh` copies `/var/www/m<v>` into `~/it-recipes-pw/hyva<v>`, replaces every `bluefairy/*` package with
-`bluefairy/module-recipes` and this package from the trees you name (plus the served install's
-`bluefairy/module-csp-page-cache`, as the served strict store has it), installs it with the base module's demo
+`bluefairy/module-recipes` and this package from the trees you name (plus `bluefairy/module-csp-page-cache`, as the
+served strict store has it: from its GitHub repository at the commit pinned in `CSP_PAGE_CACHE_REF`, checked and
+recorded in each run's `summary.txt`; the base stores carry no `bluefairy/*`), installs it with the base module's demo
 content into its own database `pwh<v>`, and builds both Hyvä themes' Tailwind CSS. The served install and its
 database are only read. The box's queue lock is taken through the rig's own `rig-lib.sh`; no password is on a command
 line.
@@ -45,6 +46,14 @@ and:
 
 ```
 $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/rig-lib.sh' < $RIG_HOME/infra/aws/rig-lib.sh
+```
+
+`bluefairy/module-csp-page-cache` is not on Private Packagist and the box has no GitHub credentials, so fetch the
+pinned commit's tarball on the Mac (the commit is `CSP_PAGE_CACHE_REF` in `hyva-serve.sh`; `setup` refuses a tarball of
+any other commit):
+
+```
+gh api repos/bluefairydevelopment/module-csp-page-cache/tarball/dd75784d343828dfd4a565fa895ca0ba570b4006 | $RIG_HOME/bin/rig ssh 'cat > ~/it-recipes-pw/src/csp-page-cache.tar.gz'
 ```
 
 ## 2. Build, start and check
