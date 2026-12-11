@@ -88,9 +88,11 @@ SQL
 # <repo-tree>/.e2e-revision must give commit=, snapshot= and tracked= (the snapshot's git tree id), and
 # <repo-tree>.e2e-tracked lists the snapshot's files (`git ls-tree -r`). Each listed file is hashed FROM THE UPLOADED
 # TREE and the git tree id built from those hashes must be tracked=: a file of another commit or another worktree,
-# Test/ included, a missing file or a different list, and the upload is refused (status 2).
+# Test/ included, a missing file or a different list, and the upload is refused (status 2). So is a file in the tree
+# that the list does not name (a spec added after the upload would run untracked); node_modules, which npm ci
+# writes, and the record .e2e-revision are the only exceptions.
 pw_verify_upload() {
-    local repo=$1 rev=$1/.e2e-revision list=$1.e2e-tracked commit snap tracked tmp got n=0 meta path mode type sha h
+    local repo=$1 rev=$1/.e2e-revision list=$1.e2e-tracked commit snap tracked tmp got n=0 meta path mode type sha h want extra
     commit=$(sed -n 's/^commit=//p' "$rev" 2>/dev/null)
     snap=$(sed -n 's/^snapshot=//p' "$rev" 2>/dev/null)
     tracked=$(sed -n 's/^tracked=//p' "$rev" 2>/dev/null)
@@ -121,12 +123,22 @@ pw_verify_upload() {
         echo "REFUSED: $repo is not snapshot $snap: its $n tracked files hash to tree ${got:-none (a listed file is missing)}, recorded tracked=$tracked (changed since rig/upload.sh ran; upload again, README section 1)" >&2
         return 2
     fi
-    echo "upload: $repo is snapshot $snap of commit $commit ($n tracked files, tree $tracked)"
+    want=$(cut -f2- "$list" | LC_ALL=C sort)
+    extra=$(set -o pipefail; cd "$repo" || exit 1
+        find . -name node_modules -prune -o \( -type f -o -type l \) -print | sed 's#^\./##' \
+        | { grep -vxF .e2e-revision || true; } | LC_ALL=C sort | LC_ALL=C comm -23 - <(printf '%s\n' "$want")) || {
+        echo "REFUSED: could not list the files of $repo" >&2; return 2; }
+    if [ -n "$extra" ]; then
+        echo "REFUSED: $repo holds $(printf '%s\n' "$extra" | wc -l) file(s) that snapshot $snap does not, e.g. $(printf '%s\n' "$extra" | head -n 3 | tr '\n' ' ')(added since rig/upload.sh ran; upload again, README section 1)" >&2
+        return 2
+    fi
+    echo "upload: $repo is snapshot $snap of commit $commit ($n tracked files, tree $tracked, no other files)"
 }
 
 pw_e2e_begin() {
     local repo=$1 root=${PW_ROOT:-$HOME/it-recipes-pw} stamp top
     E2E_COMMIT=unknown; E2E_TREE=unknown; E2E_WORKTREE="unknown (no git checkout and no .e2e-revision beside the tree)"
+    E2E_SNAPSHOT=unknown; E2E_TESTED_TREE=unknown
     top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || top=
     if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$repo" && pwd -P)" ]; then
         # Inside SOMEONE ELSE's checkout (an uploaded tree under a git working copy): its HEAD is not this tree's
@@ -140,12 +152,18 @@ pw_e2e_begin() {
         E2E_TREE=$(git -C "$repo" rev-parse 'HEAD^{tree}')
         # Tracked files only: an untracked file is not part of the module (the archive and the store never see it).
         E2E_WORKTREE=$(git -C "$repo" status --porcelain --untracked-files=no | sed 's/^/  /')
+        # The tracked files as they are now: `git stash create` (HEAD when nothing is edited), as rig/upload.sh takes it.
+        E2E_SNAPSHOT=$(git -C "$repo" stash create 2>/dev/null)
+        E2E_SNAPSHOT=${E2E_SNAPSHOT:-$E2E_COMMIT}
+        E2E_TESTED_TREE=$(git -C "$repo" rev-parse "$E2E_SNAPSHOT^{tree}")
     else
         # An uploaded tree: it must be the snapshot its record names, file for file, or nothing is run on it.
         pw_verify_upload "$repo" || return $?
         E2E_COMMIT=$(sed -n 's/^commit=//p' "$repo/.e2e-revision")
         E2E_TREE=$(sed -n 's/^tree=//p' "$repo/.e2e-revision")
         E2E_WORKTREE=$(sed -n 's/^changed=/  /p' "$repo/.e2e-revision")
+        E2E_SNAPSHOT=$(sed -n 's/^snapshot=//p' "$repo/.e2e-revision")
+        E2E_TESTED_TREE=$(sed -n 's/^tracked=//p' "$repo/.e2e-revision")
     fi
     [ -n "$E2E_WORKTREE" ] || E2E_WORKTREE="clean (the tree is exactly the commit)"
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -186,6 +204,8 @@ pw_e2e_end() {
         echo "Repository:    ${E2E_REPO_NAME:-unknown}"
         echo "Commit:        $E2E_COMMIT"
         echo "Git tree:      $E2E_TREE"
+        echo "Snapshot:      $E2E_SNAPSHOT (the same as Commit when nothing was edited, else a git stash create of the edits)"
+        echo "Tested tree:   $E2E_TESTED_TREE (the git tree of the snapshot: the files this run tested)"
         echo "Working tree against the commit:"
         printf '%s\n' "$E2E_WORKTREE" | sed 's/^/  /'
         echo "Tested:        $tested"
