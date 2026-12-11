@@ -61,7 +61,14 @@ test.describe('with JavaScript off', () => {
     test('the form says adding ingredients and steps needs JavaScript', async ({ page }) => {
         const response = await page.goto('/recipes/index/submit/');
         expect(response?.status(), 'submission form: HTTP status').toBe(200);
-        await expect(page.getByText('Adding ingredients needs JavaScript, which is turned off in this browser.')).toBeVisible();
-        await expect(page.getByText('Adding steps needs JavaScript, which is turned off in this browser.')).toBeVisible();
+        // getByText never matches inside <noscript> (Playwright skips it for text matching), so the notes are
+        // the form's own noscript paragraphs and their text is read from the element itself.
+        const notes = page.locator('form noscript > p');
+        await expect(notes).toHaveText([
+            'Adding ingredients needs JavaScript, which is turned off in this browser.',
+            'Adding steps needs JavaScript, which is turned off in this browser.',
+        ]);
+        await expect(notes.nth(0)).toBeVisible();
+        await expect(notes.nth(1)).toBeVisible();
     });
 });
