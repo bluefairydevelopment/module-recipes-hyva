@@ -61,9 +61,13 @@ test.describe('with JavaScript off', () => {
     test('the form says adding ingredients and steps needs JavaScript', async ({ page }) => {
         const response = await page.goto('/recipes/index/submit/');
         expect(response?.status(), 'submission form: HTTP status').toBe(200);
-        // getByText never matches inside <noscript> (Playwright skips it for text matching), so the notes are
-        // the form's own noscript paragraphs and their text is read from the element itself.
-        const notes = page.locator('form noscript > p');
+        // THIS PACKAGE'S FORM, not any form with a noscript note: the Luma template uses the same form id and the same
+        // sentences, so the form is the one holding Hyvä's dashed Tailwind Add buttons, and the notes are its own.
+        // getByText never matches inside <noscript> (Playwright skips it for text matching), so the notes are read
+        // by element.
+        const hyvaForm = page.locator('#recipe-submit-form:has(button.border-dashed)');
+        await expect(hyvaForm, "the Hyvä template rendered the form, not the Luma one").toHaveCount(1);
+        const notes = hyvaForm.locator('fieldset > noscript > p');
         await expect(notes).toHaveText([
             'Adding ingredients needs JavaScript, which is turned off in this browser.',
             'Adding steps needs JavaScript, which is turned off in this browser.',
