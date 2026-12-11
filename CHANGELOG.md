@@ -131,6 +131,7 @@ These cover the package's development and are not part of what you install.
   on a plain one.
 - Releases are tagged only after a recorded passing run on Magento Open Source and Adobe Commerce,
   2.4.9 and 2.4.8.
+- The browser tests follow the shared Prettier formatting, which the release check enforces.
 
 ## 1.4.0 — 2026-11-27
 

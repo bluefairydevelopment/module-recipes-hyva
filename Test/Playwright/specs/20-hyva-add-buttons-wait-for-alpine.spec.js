@@ -81,16 +81,19 @@ test.describe('with JavaScript off', () => {
         // getByText never matches inside <noscript> (Playwright skips it for text matching), so the notes are read
         // by element.
         const hyvaForm = page.locator('#recipe-submit-form:has(button.border-dashed)');
-        await expect(hyvaForm, "the Hyvä template rendered the form, not the Luma one").toHaveCount(1);
+        await expect(hyvaForm, 'the Hyvä template rendered the form, not the Luma one').toHaveCount(1);
         const notes = hyvaForm.locator('fieldset > noscript > p');
         await expect(notes).toHaveText([
             'Adding ingredients needs JavaScript, which is turned off in this browser.',
-            'Adding steps needs JavaScript, which is turned off in this browser.',
+            'Adding steps needs JavaScript, which is turned off in this browser.'
         ]);
         await expect(notes.nth(0)).toBeVisible();
         await expect(notes.nth(1)).toBeVisible();
         // The buttons' own reason is true here as well: they need JavaScript.
-        for (const button of [hyvaForm.locator('button[\\@click="addIngredient"]'), hyvaForm.locator('button[\\@click="addStep"]')]) {
+        for (const button of [
+            hyvaForm.locator('button[\\@click="addIngredient"]'),
+            hyvaForm.locator('button[\\@click="addStep"]')
+        ]) {
             await expect(button, 'JavaScript off').toBeDisabled();
             await expect(button, 'JavaScript off: the reason').toHaveAttribute('title', HINT);
         }
