@@ -150,7 +150,7 @@ class TailwindSourcesReachTheThemeBuildTest extends TestCase
     /**
      * THE CASE THE GLOB CANNOT COVER, AND THE REASON module.css SAYS SO.
      *
-     * Tailwind's scanner is a plain-text scan. It finds `bg-[#1877F2]` inside a
+     * Tailwind's scanner is a plain-text scan. It finds `bg-[#1664D8]` inside a
      * PHP array literal and `text-yellow-400` inside an Alpine `:class`
      * expression, because both are literal text in a scanned file. It CANNOT
      * find a class assembled from a variable, because that string never
@@ -267,7 +267,7 @@ class TailwindSourcesReachTheThemeBuildTest extends TestCase
     {
         $innocent = [
             'a plain utility list'   => '<div class="rounded-xl bg-gray-100 text-sm text-gray-700">',
-            'an arbitrary value'     => '<span class="bg-[#1877F2] hover:bg-[#1664D8]"></span>',
+            'an arbitrary value'     => '<span class="bg-[#1664D8] hover:bg-[#1664D8]"></span>',
             'an Alpine literal'      => '<div :class="open ? \'bg-blue-600\' : \'bg-gray-200\'">',
             'an escaped whole class' => '<span class="<?= $escaper->escapeHtmlAttr($colorClass) ?>">',
         ];
@@ -314,12 +314,12 @@ class TailwindSourcesReachTheThemeBuildTest extends TestCase
 
         // Every colour the map can produce, including the fallback.
         $required = [
-            'bg-[#1877F2]',
-            'bg-[#1DA1F2]',
+            'bg-[#1664D8]',
+            'bg-[#0C6BA8]',
             'bg-[#E60023]',
             'from-[#833AB4]',
-            'via-[#FD1D1D]',
-            'to-[#FCAF45]',
+            'via-[#C13584]',
+            'to-[#C02A5B]',
             'bg-gray-600',
             'bg-gray-500',
         ];
