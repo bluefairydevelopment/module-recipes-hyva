@@ -231,7 +231,9 @@ check "G10 a run folder that already holds a run is refused" 2 "exists and is no
 
 # --- the serve script's test command: verify, then npm ci, then the run folder -------------------------------------
 # Read from the script, because running it needs a store: a failed npm ci must leave no run folder and no LATEST.
-order=$(sed -n '/^test)/,/^    ;;/p' "$SERVE" | grep -oE '^    (pw_verify_tree|npm ci|npx --no-install playwright install|pw_e2e_begin)' \
+# Each step counts only on a line that stops the script when it fails (|| exit).
+order=$(sed -n '/^test)/,/^    ;;/p' "$SERVE" | grep -E '\|\| exit (1|\$\?)$' \
+    | grep -oE '^    (pw_verify_tree|npm ci|npx --no-install playwright install|pw_e2e_begin)' \
     | sed 's/^ *//' | tr '\n' ',')
 truth "O1 $(basename "$SERVE") test: verify the tree, npm ci, the browser, then the run folder" \
     test "$order" = "pw_verify_tree,npm ci,npx --no-install playwright install,pw_e2e_begin,"

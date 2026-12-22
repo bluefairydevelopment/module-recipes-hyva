@@ -1,9 +1,5 @@
 # Changelog — BlueFairy_RecipesHyva
 
-## Unreleased
-
-Only this repository's own test tooling has changed. Nothing in the installed package is different.
-
 ## 1.5.0 — 2026-12-10
 
 **Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as

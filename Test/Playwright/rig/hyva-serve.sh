@@ -338,6 +338,7 @@ test)
     # checkout must hold no untracked spec (pw_verify_tree), or nothing from it is installed or run. The run folder and
     # LATEST are written only after npm ci and the browser install succeed (pw_e2e_begin, below).
     HYVA=$(cd "$HYVA" && pwd -P) || exit 1
+    [ -z "${E2E_BASE_TREE:-}" ] || E2E_BASE_TREE=$(cd "$E2E_BASE_TREE" && pwd -P) || exit 1
     pw_verify_tree "$HYVA" || exit $?
     cd "$HYVA/Test/Playwright" || exit 1
     npm ci --no-audit --no-fund > /dev/null || exit 1
