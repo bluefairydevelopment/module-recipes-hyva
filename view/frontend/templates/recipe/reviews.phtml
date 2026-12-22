@@ -12,7 +12,9 @@
  * submit degrades correctly. Alpine only enhances what is already there:
  * x-show, a bound class, a disabled state and @submit.prevent. The thank-you
  * panel may stay in x-if, because it is the one thing that must NOT exist
- * before anything has been submitted.
+ * before anything has been submitted. It says what the controller answered, because a
+ * review is published at once on a store that approves reviews automatically, and it takes
+ * the focus, because the form that held it is hidden.
  *
  * NO x-model ANYWHERE, AND THAT IS NOT A STYLE CHOICE. The CSP Alpine build
  * implements x-model by evaluating `<expression> = __placeholder`, which its
@@ -50,6 +52,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             submitUrl: <?= /* @noEscape */ json_encode($submitUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
             loading: false,
             submitted: false,
+            thanksText: '',
             // Every key the markup reads is declared. The CSP build warns on, and will not
             // render, a path that steps into undefined, so starting it as an empty object broke the messages.
             errors: { nickname: '', rating: '', reviewText: '' },
@@ -93,10 +96,11 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
 
                 return !this.errors.nickname && !this.errors.rating && !this.errors.reviewText;
             },
+            // Escaped, because Hyva's message area renders the text as HTML.
             notify(message, type) {
-                window.dispatchEvent(new CustomEvent('notification', {
-                    detail: { message: message, type: type, timeout: 5000 }
-                }));
+                const holder = document.createElement('div');
+                holder.textContent = message;
+                window.dispatchMessages([{ type: type, text: holder.innerHTML }]);
             },
             // THE FORM IS THE MODEL. The form key and the recipe id are fields
             // in it, so they travel without being mirrored in component state.
@@ -119,8 +123,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     });
                     const payload = await resp.json();
                     if (payload.success) {
+                        this.thanksText = payload.message || this.messages.thanks;
                         this.submitted = true;
-                        this.notify(payload.message || this.messages.thanks, 'success');
+                        this.notify(this.thanksText, 'success');
+                        this.$nextTick(() => this.$refs.thanks?.focus());
                     } else {
                         this.notify(payload.message || this.messages.refused, 'error');
                     }
@@ -156,16 +162,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                             <?= $escaper->escapeHtml($review->getNickname()) ?>
                         </span>
                         <?php if ($review->getRating()): ?>
-                            <?php /* role="img" so the aria-label is actually
-                                     exposed: an aria-label on a bare <span> with
-                                     no role is not reliably announced, which left
-                                     the star row as five unlabelled graphics. */ ?>
-                            <span class="flex" role="img"
-                                  aria-label="<?= $escaper->escapeHtmlAttr(__('%1 out of 5', $review->getRating())) ?>">
-                                <?php /* text-gray-200 stays on the unfilled star:
-                                         the row's value is in the aria-label
-                                         above, and each glyph is an aria-hidden
-                                         decorative part of it. */ ?>
+                            <?php /* The stars are decoration: yellow and light grey
+                                     are too faint to carry the value, so the words
+                                     beside them do, for everyone. */ ?>
+                            <span class="flex" aria-hidden="true">
                                 <?php for ($i = 1; $i <= 5; $i++): ?>
                                     <svg class="h-4 w-4 <?= $i <= (int) $review->getRating() ? 'text-yellow-400' : 'text-gray-200' ?>"
                                          fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
@@ -173,17 +173,22 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                                     </svg>
                                 <?php endfor; ?>
                             </span>
+                            <span class="text-xs text-gray-700">
+                                <?= $escaper->escapeHtml(__('%1 out of 5', $review->getRating())) ?>
+                            </span>
                         <?php endif; ?>
                         <?php /* text-gray-500 (4.83:1), not text-gray-400
                                  (2.48:1 on this bg-gray-50 card). WCAG 1.4.3. */ ?>
-                        <span class="ml-auto text-xs text-gray-500">
-                            <?= $escaper->escapeHtml($review->getCreatedAt()) ?>
-                        </span>
+                        <?php if ($review->getCreatedAt()): ?>
+                            <span class="ml-auto text-xs text-gray-500">
+                                <?= $escaper->escapeHtml($block->formatDate($review->getCreatedAt(), \IntlDateFormatter::MEDIUM)) ?>
+                            </span>
+                        <?php endif; ?>
                     </div>
                     <?php if ($review->getSummary()): ?>
-                        <h4 class="mb-1 font-medium text-gray-800">
+                        <h3 class="mb-1 font-medium text-gray-800">
                             <?= $escaper->escapeHtml($review->getSummary()) ?>
-                        </h4>
+                        </h3>
                     <?php endif; ?>
                     <p class="text-sm text-gray-600">
                         <?= $escaper->escapeHtml($review->getReviewText()) ?>
@@ -213,9 +218,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
     <?php if ($canReview): ?>
         <div x-data="blueRecipeReview">
             <template x-if="submitted">
-                <div class="rounded-xl bg-green-50 p-4 text-sm text-green-800">
-                    <?= $escaper->escapeHtml(__('Thank you! Your review has been submitted and is pending approval.')) ?>
-                </div>
+                <div class="rounded-xl bg-green-50 p-4 text-sm text-green-800"
+                     x-ref="thanks"
+                     x-text="thanksText"
+                     tabindex="-1"></div>
             </template>
 
             <?php /* x-show, NOT x-if: this markup has to be in the document
@@ -237,7 +243,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     <div class="mb-4">
                         <label for="review-nickname" class="mb-1 block text-sm font-medium text-gray-700">
                             <?= $escaper->escapeHtml(__('Nickname')) ?>
-                            <span class="text-red-500" aria-hidden="true">*</span>
+                            <span class="text-red-700" aria-hidden="true">*</span>
                         </label>
                         <input
                             type="text"
@@ -246,6 +252,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                             class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                             :class="nicknameClass"
                             maxlength="100"
+                            autocomplete="nickname"
                             required
                             aria-required="true"
                             aria-describedby="review-nickname-error"
@@ -254,17 +261,18 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                            x-cloak
                            x-text="errors.nickname"
                            id="review-nickname-error"
-                           class="mt-1 text-xs text-red-500"
+                           class="mt-1 text-xs text-red-700"
                            role="alert"></p>
                     </div>
 
                     <!-- Rating: a native radio group. One tab stop, arrow keys
                          and a roving tabindex come from the browser, and it
                          submits with no JavaScript at all. -->
-                    <fieldset class="mb-4">
+                    <fieldset class="mb-4" aria-describedby="review-rating-error">
                         <legend class="mb-1 block text-sm font-medium text-gray-700">
                             <?= $escaper->escapeHtml(__('Rating')) ?>
-                            <span class="text-red-500" aria-hidden="true">*</span>
+                            <span class="text-red-700" aria-hidden="true">*</span>
+                            <span class="sr-only"><?= $escaper->escapeHtml(__('(required)')) ?></span>
                         </legend>
                         <div class="flex gap-1">
                             <?php /* NO `required` ON THE RADIOS, as on the Luma
@@ -294,7 +302,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                                     />
                                     <label
                                         for="review-rating-<?= (int) $i ?>"
-                                        class="block cursor-pointer rounded px-2 py-1 text-sm font-semibold text-gray-700 ring-1 ring-gray-300 hover:bg-yellow-50 peer-checked:bg-yellow-400 peer-checked:text-gray-900 peer-checked:ring-yellow-500 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1"
+                                        class="block cursor-pointer rounded px-2 py-1 text-sm font-semibold text-gray-700 ring-1 ring-gray-300 hover:bg-yellow-50 peer-checked:bg-yellow-400 peer-checked:text-gray-900 peer-checked:ring-2 peer-checked:ring-gray-900 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1"
                                     >
                                         <span aria-hidden="true"><?= (int) $i ?> &#9733;</span>
                                         <?php /* The accessible name in words.
@@ -309,7 +317,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <p x-show="errors.rating"
                            x-cloak
                            x-text="errors.rating"
-                           class="mt-1 text-xs text-red-500"
+                           id="review-rating-error"
+                           class="mt-1 text-xs text-red-700"
                            role="alert"></p>
                     </fieldset>
 
@@ -331,7 +340,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     <div class="mb-4">
                         <label for="review-text" class="mb-1 block text-sm font-medium text-gray-700">
                             <?= $escaper->escapeHtml(__('Review')) ?>
-                            <span class="text-red-500" aria-hidden="true">*</span>
+                            <span class="text-red-700" aria-hidden="true">*</span>
                         </label>
                         <textarea
                             id="review-text"
@@ -348,7 +357,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                            x-cloak
                            x-text="errors.reviewText"
                            id="review-text-error"
-                           class="mt-1 text-xs text-red-500"
+                           class="mt-1 text-xs text-red-700"
                            role="alert"></p>
                     </div>
 
