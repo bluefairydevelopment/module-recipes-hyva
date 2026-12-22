@@ -100,12 +100,18 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     if (e && e.name === 'AbortError') {
                         return;
                     }
-                    // The button that was pressed goes away, so the focus moves to what replaces it. Alpine
-                    // shows that in the tick after this one, and a hidden link takes no focus: two ticks.
+                    // The button that was pressed goes away, so the focus moves to what replaces it.
                     this.nativeShareSupported = false;
-                    this.$nextTick(() => this.$nextTick(
-                        () => this.$refs.platforms?.querySelector('a, button')?.focus()
-                    ));
+                    this.focusWhenShown(() => this.$refs.platforms?.querySelector('a, button'));
+                }
+            },
+            // Alpine shows an element some time after the change, and a hidden element takes no focus: ask again in
+            // every frame until it has it, for a second at most.
+            focusWhenShown(find, frames = 60) {
+                const element = find();
+                element?.focus();
+                if (frames > 0 && document.activeElement !== element) {
+                    requestAnimationFrame(() => this.focusWhenShown(find, frames - 1));
                 }
             },
             async copyPageUrl() {

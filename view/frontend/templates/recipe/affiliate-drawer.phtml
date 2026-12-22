@@ -65,8 +65,16 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 this.opener = (event && event.detail && event.detail.opener) || document.activeElement;
                 this.open = true;
                 this.holdBackground();
-                // Two ticks: Alpine shows the drawer in the tick after this one, and a hidden button takes no focus.
-                this.$nextTick(() => this.$nextTick(() => this.$refs.closeBtn?.focus()));
+                this.focusWhenShown(() => (this.open ? this.$refs.closeBtn : document.activeElement));
+            },
+            // Alpine shows an element some time after the change, and a hidden element takes no focus: ask again in
+            // every frame until it has it, for a second at most.
+            focusWhenShown(find, frames = 60) {
+                const element = find();
+                element?.focus();
+                if (frames > 0 && document.activeElement !== element) {
+                    requestAnimationFrame(() => this.focusWhenShown(find, frames - 1));
+                }
             },
             close() {
                 if (!this.open) {

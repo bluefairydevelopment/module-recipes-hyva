@@ -49,7 +49,8 @@ Tailwind CSS Source Scanning section).
   share buttons and the remove buttons on the submission form show a clear focus ring.
 - Keyboard focus is kept: it stays on the button while a review is sent or the ingredients are added to the cart,
   moves to the thank-you text after a review, to the nearest row after one is removed from the submission form,
-  into the affiliate drawer when it opens, and stays on Share when the share sheet is closed.
+  into the affiliate drawer when it opens, and to the share links when the share sheet does not work. It stays on
+  Share when the share sheet is closed.
 - Ingredient and step rows on the submission form carry their number in every label.
 - Recipe and writer cards are announced once, emoji are no longer read aloud, no heading level is
   skipped on the listing or in the reviews, and the method is announced as a list.
