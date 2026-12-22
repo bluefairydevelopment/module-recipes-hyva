@@ -2,7 +2,7 @@
  * Copyright © 2025 Blue Fairy Development. All rights reserved.
  *
  * Hyva ingredients template — Alpine ingredientCart component.
- * AJAX add-to-cart with loading state and Hyva notification toast.
+ * AJAX add-to-cart with loading state; the outcome is shown in Hyva's message area.
  *
  * WHAT A STORE WITH script-src ENFORCED NEEDS, AND IT IS TWO THINGS.
  *
@@ -29,6 +29,13 @@
  * once Alpine has evaluated it. Without x-cloak the spinner and the tick are
  * both visible for the life of a page where Alpine never runs.
  *
+ * THE FORM KEY IS READ WHEN THE BUTTON IS CLICKED, with hyva.getFormKey(). The key inputs in a
+ * page served from the full page cache hold the key of the visitor the page was cached for, and
+ * Hyva replaces them only after Alpine has started.
+ *
+ * EVERY MESSAGE IS ESCAPED in notify(): the message area renders its text as HTML, and
+ * ingredient names and skip reasons are plain text.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\View $block
  * @var \Magento\Framework\Escaper $escaper
  * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
@@ -49,10 +56,14 @@ $addToCartUrl = $block->getUrl('recipes/ajax/addtocart');
 
 $ingredientItems = $ingredients->getItems();
 $hasAffiliateIngredients = false;
+// Linked to a store product: the only ingredients the add-to-cart controller can add.
+$hasStoreIngredients = false;
 foreach ($ingredientItems as $ingredient) {
     if ($ingredient->getType() === IngredientInterface::TYPE_AFFILIATE && $ingredient->getAffiliateUrl()) {
         $hasAffiliateIngredients = true;
-        break;
+    }
+    if ($ingredient->getType() === IngredientInterface::TYPE_INTERNAL && (int) $ingredient->getProductId() > 0) {
+        $hasStoreIngredients = true;
     }
 }
 
@@ -64,7 +75,6 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
         return {
             loading: false,
             success: false,
-            formKey: '',
             addToCartUrl: <?= /* @noEscape */ json_encode($addToCartUrl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
             recipeId: <?= /* @noEscape */ json_encode($recipeId, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
             labels: {
@@ -72,10 +82,11 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 adding: '<?= $escaper->escapeJs(__('Adding…')) ?>',
                 added:  '<?= $escaper->escapeJs(__('Added!')) ?>'
             },
-            init() {
-                this.formKey = document.querySelector('input[name="form_key"]')?.value
-                    || document.cookie.match(/(?:^|;\s*)form_key=([^;]+)/)?.[1]
-                    || '';
+            messages: {
+                added:   '<?= $escaper->escapeJs(__('%1 ingredient(s) added to cart.')) ?>',
+                skipped: '<?= $escaper->escapeJs(__('Skipped: %1')) ?>',
+                none:    '<?= $escaper->escapeJs(__('No ingredients could be added to cart.')) ?>',
+                failed:  '<?= $escaper->escapeJs(__('Unable to add ingredients. Please try again.')) ?>'
             },
             // NAMED, because `!loading && !success` is two operators the CSP
             // build cannot evaluate.
@@ -90,12 +101,41 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
 
                 return this.success ? this.labels.added : this.labels.idle;
             },
+            notify(message, type) {
+                const holder = document.createElement('div');
+                holder.textContent = message;
+                window.dispatchMessages([{ type: type, text: holder.innerHTML }]);
+            },
+            // The controller answers { error, message } when it refuses the request, and
+            // otherwise { added: [{ name }], skipped: [{ name, reason }] }.
+            showOutcome(data) {
+                if (data.error) {
+                    this.notify(data.message || this.messages.failed, 'error');
+                    return;
+                }
+
+                const added = data.added || [];
+                const skipped = data.skipped || [];
+                const parts = [];
+
+                if (added.length) {
+                    this.success = true;
+                    parts.push(this.messages.added.replace('%1', () => added.length));
+                    window.dispatchEvent(new CustomEvent('reload-customer-section-data'));
+                }
+                if (skipped.length) {
+                    const names = skipped.map((item) => item.name + ' (' + item.reason + ')').join(', ');
+                    parts.push(this.messages.skipped.replace('%1', () => names));
+                }
+
+                this.notify(parts.join(' ') || this.messages.none, added.length ? 'success' : 'error');
+            },
             async addStoreIngredients() {
                 this.loading = true;
                 this.success = false;
                 try {
                     const body = new URLSearchParams({
-                        form_key: this.formKey,
+                        form_key: hyva.getFormKey(),
                         recipe_id: this.recipeId,
                         type: 'store'
                     });
@@ -104,21 +144,12 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
                         body: body.toString()
                     });
-                    const data = await resp.json();
-                    if (data.success) {
-                        this.success = true;
-                        window.dispatchEvent(new CustomEvent('notification', {
-                            detail: { message: data.message || '<?= $escaper->escapeJs(__('Ingredients added to cart.')) ?>', type: 'success', timeout: 4000 }
-                        }));
-                    } else {
-                        window.dispatchEvent(new CustomEvent('notification', {
-                            detail: { message: data.message || '<?= $escaper->escapeJs(__('Could not add ingredients.')) ?>', type: 'error', timeout: 5000 }
-                        }));
+                    if (!resp.ok) {
+                        throw new Error('HTTP ' + resp.status);
                     }
+                    this.showOutcome(await resp.json());
                 } catch (e) {
-                    window.dispatchEvent(new CustomEvent('notification', {
-                        detail: { message: '<?= $escaper->escapeJs(__('An error occurred. Please try again.')) ?>', type: 'error', timeout: 5000 }
-                    }));
+                    this.notify(this.messages.failed, 'error');
                 } finally {
                     this.loading = false;
                 }
@@ -171,28 +202,31 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
     </ul>
 
     <!-- Actions -->
+    <?php if ($hasStoreIngredients || $hasAffiliateIngredients): ?>
     <div class="flex flex-wrap gap-3">
-        <button
-            type="button"
-            class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-            @click="addStoreIngredients"
-            :disabled="loading"
-            :aria-busy="loading"
-        >
-            <svg x-show="loading" x-cloak class="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-            </svg>
-            <svg x-show="cartIconVisible" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
-            </svg>
-            <svg x-show="success" x-cloak class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-            </svg>
-            <span x-text="cartButtonLabel" aria-live="polite">
-                <?= $escaper->escapeHtml(__('Add Store Ingredients to Cart')) ?>
-            </span>
-        </button>
+        <?php if ($hasStoreIngredients): ?>
+            <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                @click="addStoreIngredients"
+                :disabled="loading"
+                :aria-busy="loading"
+            >
+                <svg x-show="loading" x-cloak class="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+                <svg x-show="cartIconVisible" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
+                </svg>
+                <svg x-show="success" x-cloak class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                </svg>
+                <span x-text="cartButtonLabel" aria-live="polite">
+                    <?= $escaper->escapeHtml(__('Add Store Ingredients to Cart')) ?>
+                </span>
+            </button>
+        <?php endif; ?>
 
         <?php if ($hasAffiliateIngredients): ?>
             <button
@@ -208,4 +242,5 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             </button>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 </div>
