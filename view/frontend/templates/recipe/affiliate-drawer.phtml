@@ -65,9 +65,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 this.opener = (event && event.detail && event.detail.opener) || document.activeElement;
                 this.open = true;
                 this.holdBackground();
-                this.$nextTick(() => {
-                    this.$refs.closeBtn?.focus();
-                });
+                // Two ticks: Alpine shows the drawer in the tick after this one, and a hidden button takes no focus.
+                this.$nextTick(() => this.$nextTick(() => this.$refs.closeBtn?.focus()));
             },
             close() {
                 if (!this.open) {

@@ -100,9 +100,12 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     if (e && e.name === 'AbortError') {
                         return;
                     }
-                    // The button that was pressed goes away, so the focus moves to what replaces it.
+                    // The button that was pressed goes away, so the focus moves to what replaces it. Alpine
+                    // shows that in the tick after this one, and a hidden link takes no focus: two ticks.
                     this.nativeShareSupported = false;
-                    this.$nextTick(() => this.$refs.platforms?.querySelector('a, button')?.focus());
+                    this.$nextTick(() => this.$nextTick(
+                        () => this.$refs.platforms?.querySelector('a, button')?.focus()
+                    ));
                 }
             },
             async copyPageUrl() {
