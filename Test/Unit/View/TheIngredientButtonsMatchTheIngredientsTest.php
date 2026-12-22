@@ -36,6 +36,34 @@ class TheIngredientButtonsMatchTheIngredientsTest extends TestCase
     #[DataProvider('ingredientLists')]
     public function testTheButtonsShown(array $rows, bool $addButton, bool $affiliateButton): void
     {
+        $html = $this->render($rows);
+
+        self::assertStringContainsString('Flour', $html, 'the list itself was not rendered');
+        self::assertSame($addButton, str_contains($html, self::ADD), 'the add-to-cart button');
+        self::assertSame($affiliateButton, str_contains($html, self::AFFILIATE), 'the affiliate button');
+    }
+
+    /** A disabled button loses the keyboard focus, and a second press must not add the ingredients twice. */
+    public function testTheAddButtonKeepsTheFocusWhileTheIngredientsAreAdded(): void
+    {
+        $html = $this->render([['internal', 7, null]]);
+
+        self::assertSame(1, preg_match('/<button\b[^>]*@click="addStoreIngredients"[^>]*>/', $html, $m));
+        self::assertDoesNotMatchRegularExpression('/\s:?disabled=/', $m[0]);
+        self::assertStringContainsString(':aria-disabled="loading"', $m[0]);
+        self::assertStringContainsString(':aria-busy="loading"', $m[0]);
+        self::assertStringContainsString(':class="addButtonClass"', $m[0]);
+        self::assertMatchesRegularExpression(
+            '/async addStoreIngredients\(\) \{\s*if \(this\.loading\) \{\s*return;/',
+            $html
+        );
+    }
+
+    /**
+     * @param list<array{0: string, 1: int|null, 2: string|null}> $rows type, product id, affiliate URL
+     */
+    private function render(array $rows): string
+    {
         $items = [];
         foreach ($rows as [$type, $productId, $affiliateUrl]) {
             $item = $this->createStub(IngredientInterface::class);
@@ -54,11 +82,7 @@ class TheIngredientButtonsMatchTheIngredientsTest extends TestCase
         $block->method('getIngredients')->willReturn($collection);
         $block->method('getUrl')->willReturn('https://shop.example/recipes/ajax/addtocart/');
 
-        $html = $this->renderTemplate('recipe/ingredients.phtml', $block);
-
-        self::assertStringContainsString('Flour', $html, 'the list itself was not rendered');
-        self::assertSame($addButton, str_contains($html, self::ADD), 'the add-to-cart button');
-        self::assertSame($affiliateButton, str_contains($html, self::AFFILIATE), 'the affiliate button');
+        return $this->renderTemplate('recipe/ingredients.phtml', $block);
     }
 
     /**

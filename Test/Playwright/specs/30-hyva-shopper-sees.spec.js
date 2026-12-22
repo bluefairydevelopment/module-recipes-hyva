@@ -110,6 +110,30 @@ test('a second visitor adds to the cart from a page the cache stored for the fir
     }
 });
 
+test('while the ingredients are added the button keeps the focus and adds nothing twice', async ({ page }) => {
+    await openRecipeWithStoreIngredients(page);
+    /** @type {Array<() => void>} */
+    const held = [];
+    await page.route(/\/recipes\/ajax\/addtocart/, async (route) => {
+        await new Promise((resolve) => held.push(() => resolve(undefined)));
+        await route.fulfill({ json: { added: [], skipped: [] } });
+    });
+
+    const button = page.locator(ADD);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await page.keyboard.press('Enter');
+    await expect(button).toBeFocused();
+    expect(held).toHaveLength(1);
+
+    held[0]();
+    await expect(messages(page)).toContainText('No ingredients could be added to cart.');
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(button).toBeFocused();
+});
+
 async function sendReview(page) {
     await page.locator('#review-nickname').fill('Test shopper');
     await page.locator('label[for="review-rating-4"]').click();
