@@ -18,6 +18,7 @@ parameters:
         # why this list has to follow a deletion.
         - Observer
         - Plugin
+        - ViewModel
         - registration.php
     excludePaths:
         # Shipped code only. Unit tests are PHPUnit's concern, and mocks defeat

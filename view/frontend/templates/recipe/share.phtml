@@ -14,21 +14,30 @@
  * CSP build cannot pass an argument. It is read out of the platform list in PHP
  * so it stays whatever the block says it is.
  *
+ * THE ADDRESS SHARED IS THE RECIPE'S CANONICAL URL, from the RecipeUrl view model. A URL built
+ * from the current request names the route behind the URL rewrite, which answers 404.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\Share $block
  * @var \Magento\Framework\Escaper $escaper
  * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
  */
 
+use BlueFairy\RecipesHyva\ViewModel\RecipeUrl;
 use Hyva\Theme\ViewModel\HyvaCsp;
 
 if (!$block->isSocialShareEnabled()) {
     return;
 }
 
-$recipe    = $block->getRecipe();
-$pageUrl   = $block->getUrl('', ['_current' => true]);
-$title     = $recipe ? (string) $recipe->getTitle() : '';
-$thumbnail = $recipe ? $block->getRecipeThumbnailUrl($recipe->getThumbnail()) : '';
+$recipe = $block->getRecipe();
+
+if (!$recipe) {
+    return;
+}
+
+$pageUrl   = $viewModels->require(RecipeUrl::class)->getCanonicalUrl($recipe);
+$title     = (string) $recipe->getTitle();
+$thumbnail = $block->getRecipeThumbnailUrl($recipe->getThumbnail());
 $platforms = $block->getPlatforms($pageUrl, $title, $thumbnail);
 
 if (!$platforms) {
@@ -58,6 +67,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 idle:   <?= /* @noEscape */ json_encode($copyLabel, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>,
                 copied: '<?= $escaper->escapeJs(__('Copied!')) ?>'
             },
+            messages: {
+                copied:    '<?= $escaper->escapeJs(__('Link copied to clipboard!')) ?>',
+                notCopied: '<?= $escaper->escapeJs(__('The link could not be copied. Copy it from here: %1')) ?>'
+            },
             nativeShareSupported: false,
             copied: false,
             init() {
@@ -73,25 +86,36 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             copyButtonLabel() {
                 return this.copied ? this.labels.copied : this.labels.idle;
             },
+            // Escaped, because Hyva's message area renders the text as HTML.
+            notify(message, type) {
+                const holder = document.createElement('div');
+                holder.textContent = message;
+                window.dispatchMessages([{ type: type, text: holder.innerHTML }]);
+            },
             async shareNative() {
                 try {
                     await navigator.share({ title: this.pageTitle, url: this.pageUrl });
                 } catch (e) {
+                    // The shopper closed the share sheet: the button stays, and keeps the focus.
+                    if (e && e.name === 'AbortError') {
+                        return;
+                    }
+                    // The button that was pressed goes away, so the focus moves to what replaces it.
                     this.nativeShareSupported = false;
+                    this.$nextTick(() => this.$refs.platforms?.querySelector('a, button')?.focus());
                 }
             },
             async copyPageUrl() {
-                if (!navigator.clipboard) {
+                try {
+                    // navigator.clipboard does not exist on a page served over plain HTTP.
+                    await navigator.clipboard.writeText(this.copyUrl);
+                } catch (e) {
+                    this.notify(this.messages.notCopied.replace('%1', () => this.copyUrl), 'error');
                     return;
                 }
-                try {
-                    await navigator.clipboard.writeText(this.copyUrl);
-                    this.copied = true;
-                    window.dispatchEvent(new CustomEvent('notification', {
-                        detail: { message: '<?= $escaper->escapeJs(__('Link copied to clipboard!')) ?>', type: 'success', timeout: 3000 }
-                    }));
-                    setTimeout(() => { this.copied = false; }, 3000);
-                } catch (e) {}
+                this.copied = true;
+                this.notify(this.messages.copied, 'success');
+                setTimeout(() => { this.copied = false; }, 3000);
             }
         };
     }
@@ -129,6 +153,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
 
     <!-- Platform Fallback Buttons (shown when native share not supported) -->
     <div x-show="nativeShareUnsupported"
+         x-ref="platforms"
          :inert="nativeShareSupported"
          class="flex flex-wrap gap-2">
         <?php foreach ($platforms as $platform): ?>
@@ -138,11 +163,12 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             $platformUrl = $platform['url'];
             $platformType = $platform['type'];
 
+            // Each is dark enough for its white label (4.5:1 or better).
             $colorMap = [
-                'facebook'  => 'bg-[#1877F2] hover:bg-[#1664D8]',
-                'twitter'   => 'bg-[#1DA1F2] hover:bg-[#1A8FD8]',
+                'facebook'  => 'bg-[#1664D8] hover:bg-[#1255B8]',
+                'twitter'   => 'bg-[#0C6BA8] hover:bg-[#0B5E94]',
                 'pinterest' => 'bg-[#E60023] hover:bg-[#CC0020]',
-                'instagram' => 'bg-gradient-to-br from-[#833AB4] via-[#FD1D1D] to-[#FCAF45] hover:opacity-90',
+                'instagram' => 'bg-gradient-to-br from-[#833AB4] via-[#C13584] to-[#C02A5B] hover:from-[#6E2F99] hover:via-[#A62A6E] hover:to-[#A3234C]',
                 'copy'      => 'bg-gray-600 hover:bg-gray-700',
             ];
             $colorClass = $colorMap[$platformName] ?? 'bg-gray-500 hover:bg-gray-600';
@@ -151,7 +177,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 <button
                     type="button"
                     @click="copyPageUrl"
-                    class="inline-flex items-center gap-1.5 rounded-full <?= $escaper->escapeHtmlAttr($colorClass) ?> px-3.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-offset-1"
+                    class="inline-flex items-center gap-1.5 rounded-full <?= $escaper->escapeHtmlAttr($colorClass) ?> px-3.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1"
                     aria-label="<?= $escaper->escapeHtmlAttr($platformLabel) ?>"
                 >
                     <svg x-show="notCopied" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -168,7 +194,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     href="<?= $escaper->escapeUrl($platformUrl) ?>"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1.5 rounded-full <?= $escaper->escapeHtmlAttr($colorClass) ?> px-3.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-offset-1"
+                    class="inline-flex items-center gap-1.5 rounded-full <?= $escaper->escapeHtmlAttr($colorClass) ?> px-3.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1"
                     aria-label="<?= $escaper->escapeHtmlAttr($platformLabel) ?>"
                 >
                     <?= $escaper->escapeHtml(ucfirst($platformName)) ?>
