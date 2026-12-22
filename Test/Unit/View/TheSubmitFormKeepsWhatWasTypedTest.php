@@ -138,6 +138,7 @@ class TheSubmitFormKeepsWhatWasTypedTest extends TestCase
     {
         $document = new \DOMDocument();
         // The parser does not know <template> and the attributes of Alpine; it reads them all the same.
+        // phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
         @$document->loadHTML('<?xml encoding="UTF-8">' . $this->renderTemplate('recipe/submit.phtml', $block));
 
         return new \DOMXPath($document);
