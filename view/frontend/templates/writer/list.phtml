@@ -27,7 +27,7 @@ $writers = $block->getWriters();
                        href="<?= $escaper->escapeUrl($block->getWriterUrl($writer->getUrlKey())) ?>">
                         <img class="w-24 h-24 rounded-full object-cover mx-auto mb-4"
                              src="<?= $escaper->escapeUrl($block->getWriterAvatarUrl($writer->getAvatar())) ?>"
-                             alt="<?= $escaper->escapeHtmlAttr($displayName) ?>"
+                             alt=""
                              loading="lazy"/>
                         <span class="block text-lg font-medium text-gray-900">
                             <?= $escaper->escapeHtml($displayName) ?>

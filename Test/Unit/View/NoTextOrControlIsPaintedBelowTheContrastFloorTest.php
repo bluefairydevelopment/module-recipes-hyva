@@ -26,6 +26,12 @@ use PHPUnit\Framework\TestCase;
  * close, the listing's search, remove-ingredient and remove-step. The Luma side's one muted
  * colour is #575757 at 7.23:1, so the estate standard was never in doubt.
  *
+ * RED IS HELD TOO: red-500 is #ef4444, 3.76:1 on white, and it was on every error message of the
+ * review form. red-700 is 6.47:1.
+ *
+ * AND THE SHARE BUTTONS' OWN COLOURS, which are hex values, so their ratio against the white label
+ * is computed: Twitter's light blue was 2.83:1.
+ *
  * THE EXEMPTION, AND IT IS NARROW. A decorative graphic marked aria-hidden conveys nothing -
  * the unfilled star in a rating whose value is in the row's aria-label, the empty-state
  * illustration beside its own text message - so neither 1.4.3 nor 1.4.11 applies to it. An
@@ -47,7 +53,8 @@ class NoTextOrControlIsPaintedBelowTheContrastFloorTest extends TestCase
      * worse. Every neutral scale Tailwind ships, because swapping `gray` for `zinc` is a
      * one-word change that must not reopen this.
      */
-    private const BELOW_THE_FLOOR = '/\btext-(?:gray|slate|zinc|neutral|stone)-(?:100|200|300|400)\b/';
+    private const BELOW_THE_FLOOR = '/\btext-(?:gray|slate|zinc|neutral|stone)-(?:100|200|300|400)\b'
+        . '|\btext-red-(?:50|100|200|300|400|500)\b/';
 
     /** Class-bearing elements examined when this floor was set: 262, out of 338 opening tags. */
     private const TAG_FLOOR = 240;
@@ -143,7 +150,7 @@ class NoTextOrControlIsPaintedBelowTheContrastFloorTest extends TestCase
             sprintf(
                 "these elements carry text or are interactive and are painted at 2.60:1 or "
                 . "worse:\n  %s\nUse text-gray-500 (4.83:1) for text and text-gray-600 (7.0:1) "
-                . 'for an icon-only control.',
+                . 'for an icon-only control; text-red-700 (6.47:1) for an error.',
                 implode("\n  ", $offenders)
             )
         );
@@ -164,6 +171,40 @@ class NoTextOrControlIsPaintedBelowTheContrastFloorTest extends TestCase
             self::exempted(),
             'the set of light-toned elements exempted as decorative has changed'
         );
+    }
+
+    // ───────────────────────────────────────────────────────── the share buttons
+
+    /** WCAG 2.x contrast of white on this colour. */
+    private static function contrastWithWhite(string $hex): float
+    {
+        $luminance = 0.0;
+        foreach ([0.2126, 0.7152, 0.0722] as $i => $weight) {
+            $channel = hexdec(substr($hex, 2 * $i, 2)) / 255;
+            $luminance += $weight * ($channel <= 0.03928 ? $channel / 12.92 : (($channel + 0.055) / 1.055) ** 2.4);
+        }
+
+        return 1.05 / ($luminance + 0.05);
+    }
+
+    public function testEveryShareButtonColourCarriesItsWhiteLabel(): void
+    {
+        $source = self::shippedTemplates()['recipe/share.phtml'];
+        preg_match_all('/\b(?:bg|from|via|to)-\[#([0-9A-Fa-f]{6})\]/', $source, $m);
+
+        // Facebook, Twitter and Pinterest at rest and on hover, and three gradient stops for each state of Instagram.
+        self::assertCount(12, $m[1], 'the share button colours have changed; retarget this case');
+        foreach ($m[1] as $hex) {
+            self::assertGreaterThanOrEqual(4.5, self::contrastWithWhite($hex), '#' . $hex . ' behind white text');
+        }
+        self::assertStringNotContainsString('hover:opacity', $source, 'a see-through button loses contrast');
+    }
+
+    public function testTheContrastFormulaGivesTheKnownRatios(): void
+    {
+        self::assertEqualsWithDelta(21.0, self::contrastWithWhite('000000'), 0.01);
+        self::assertEqualsWithDelta(1.0, self::contrastWithWhite('FFFFFF'), 0.01);
+        self::assertEqualsWithDelta(2.83, self::contrastWithWhite('1DA1F2'), 0.01);
     }
 
     // ───────────────────────────────────────────────────────────────── controls
@@ -208,6 +249,7 @@ class NoTextOrControlIsPaintedBelowTheContrastFloorTest extends TestCase
             'an icon-only button'    => ['<button type="button" class="p-1 text-gray-400"></button>'],
             'a link'                 => ['<a href="/x" class="text-gray-400">More</a>'],
             'a span in another scale' => ['<span class="text-zinc-400">Muted</span>'],
+            'an error in red'        => ['<p class="mt-1 text-xs text-red-500">Required</p>'],
             'a non-hidden svg'       => ['<svg class="h-4 w-4 text-gray-400" role="img"></svg>'],
             'a conditional class'    => ['<span class="<?= $n ? \'text-gray-700\' : \'text-gray-400\' ?>">x</span>'],
         ];
@@ -238,6 +280,7 @@ class NoTextOrControlIsPaintedBelowTheContrastFloorTest extends TestCase
         return [
             'muted text at the floor'   => ['<p class="text-gray-500">A date</p>'],
             'an icon button above it'   => ['<button type="button" class="text-gray-600"></button>'],
+            'an error at the floor'     => ['<p class="text-red-700">Required</p>'],
             'ordinary body text'        => ['<p class="text-gray-700">Body</p>'],
             'a decorative light svg'    => ['<svg class="text-gray-200" aria-hidden="true"></svg>'],
             'a light BACKGROUND'        => ['<div class="bg-gray-200 text-gray-900">x</div>'],

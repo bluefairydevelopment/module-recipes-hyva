@@ -18,6 +18,9 @@
  * row from `this.index`, the x-for scope, because the CSP build cannot pass an
  * argument either.
  *
+ * REMOVING A ROW KEEPS THE KEYBOARD IN THE LIST. The row that held the focus may be gone, so
+ * the focus moves to the row that took its place, or to the Add button when none is left.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\Submit $block
  * @var \Magento\Framework\Escaper $escaper
  * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
@@ -44,13 +47,23 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 this.ingredients.push({ measure: '', label: '' });
             },
             removeIngredient() {
-                this.ingredients.splice(this.index, 1);
+                const index = this.index;
+                this.ingredients.splice(index, 1);
+                this.focusAfterRemoval(this.$refs.ingredientRows, index, this.$refs.addIngredientButton);
             },
             addStep() {
                 this.steps.push({ description: '' });
             },
             removeStep() {
-                this.steps.splice(this.index, 1);
+                const index = this.index;
+                this.steps.splice(index, 1);
+                this.focusAfterRemoval(this.$refs.stepRows, index, this.$refs.addStepButton);
+            },
+            focusAfterRemoval(list, index, addButton) {
+                this.$nextTick(() => {
+                    const fields = list.querySelectorAll('[data-first-field]');
+                    (fields[Math.min(index, fields.length - 1)] || addButton).focus();
+                });
             },
             // The row setters. `this.index` is the x-for scope variable, which
             // is how the CSP build gets a per-row argument.
@@ -66,6 +79,29 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             // NAMED, because `index + 1` is an operator.
             stepNumber() {
                 return this.index + 1;
+            },
+            // The row number is in every label, so that two rows do not sound the same.
+            rowLabels: {
+                ingredientAmount:  '<?= $escaper->escapeJs(__('Ingredient %1 amount')) ?>',
+                ingredientName:    '<?= $escaper->escapeJs(__('Ingredient %1 name')) ?>',
+                ingredientRemove:  '<?= $escaper->escapeJs(__('Remove ingredient %1')) ?>',
+                stepDescription:   '<?= $escaper->escapeJs(__('Step %1 description')) ?>',
+                stepRemove:        '<?= $escaper->escapeJs(__('Remove step %1')) ?>'
+            },
+            ingredientAmountLabel() {
+                return this.rowLabels.ingredientAmount.replace('%1', this.index + 1);
+            },
+            ingredientNameLabel() {
+                return this.rowLabels.ingredientName.replace('%1', this.index + 1);
+            },
+            ingredientRemoveLabel() {
+                return this.rowLabels.ingredientRemove.replace('%1', this.index + 1);
+            },
+            stepDescriptionLabel() {
+                return this.rowLabels.stepDescription.replace('%1', this.index + 1);
+            },
+            stepRemoveLabel() {
+                return this.rowLabels.stepRemove.replace('%1', this.index + 1);
             },
             // measure and label only: they are the two keys the approval reads
             // (PromotesSubmissionToRecipe). A field it does not read is a field the
@@ -124,7 +160,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                 <div>
                     <label for="submit-title" class="mb-1 block text-sm font-medium text-gray-700">
                         <?= $escaper->escapeHtml(__('Recipe Title')) ?>
-                        <span class="text-red-500" aria-hidden="true">*</span>
+                        <span class="text-red-700" aria-hidden="true">*</span>
                     </label>
                     <input type="text"
                            id="submit-title"
@@ -198,21 +234,22 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
         <!-- Ingredients -->
         <fieldset class="rounded-xl border border-gray-200 p-6">
             <legend class="mb-4 text-base font-semibold text-gray-900"><?= $escaper->escapeHtml(__('Ingredients')) ?></legend>
-            <div class="space-y-3 mb-4">
+            <div class="space-y-3 mb-4" x-ref="ingredientRows">
                 <template x-for="(ingredient, index) in ingredients" :key="index">
                     <div class="flex flex-wrap gap-2 items-start">
                         <input type="text"
                                :value="ingredient.measure"
                                @input="setIngredientMeasure"
                                placeholder="<?= $escaper->escapeHtmlAttr(__('Amount (e.g. 1 cup)')) ?>"
-                               aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient amount')) ?>"
+                               :aria-label="ingredientAmountLabel"
+                               data-first-field
                                class="w-28 rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="50"/>
                         <input type="text"
                                :value="ingredient.label"
                                @input="setIngredientLabel"
                                placeholder="<?= $escaper->escapeHtmlAttr(__('Ingredient name')) ?>"
-                               aria-label="<?= $escaper->escapeHtmlAttr(__('Ingredient name')) ?>"
+                               :aria-label="ingredientNameLabel"
                                class="flex-1 min-w-[8rem] rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                maxlength="255"/>
                         <?php /* text-gray-600 (7.0:1), not text-gray-400
@@ -220,8 +257,8 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                                  non-text element. WCAG 1.4.11. */ ?>
                         <button type="button"
                                 @click="removeIngredient"
-                                class="rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-400"
-                                aria-label="<?= $escaper->escapeHtmlAttr(__('Remove ingredient')) ?>">
+                                class="rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-600"
+                                :aria-label="ingredientRemoveLabel">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                             </svg>
@@ -241,6 +278,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             </noscript>
             <button type="button"
                     @click="addIngredient"
+                    x-ref="addIngredientButton"
                     disabled
                     :disabled="addLocked"
                     title="<?= $escaper->escapeHtmlAttr(__('Needs JavaScript; available once the page has loaded')) ?>"
@@ -257,7 +295,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
         <!-- Steps -->
         <fieldset class="rounded-xl border border-gray-200 p-6">
             <legend class="mb-4 text-base font-semibold text-gray-900"><?= $escaper->escapeHtml(__('Instructions')) ?></legend>
-            <div class="space-y-3 mb-4">
+            <div class="space-y-3 mb-4" x-ref="stepRows">
                 <template x-for="(step, index) in steps" :key="index">
                     <div class="flex gap-3 items-start">
                         <span class="mt-2 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700"
@@ -266,14 +304,15 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <textarea :value="step.description"
                                   @input="setStepDescription"
                                   placeholder="<?= $escaper->escapeHtmlAttr(__('Describe this step...')) ?>"
-                                  aria-label="<?= $escaper->escapeHtmlAttr(__('Step description')) ?>"
+                                  :aria-label="stepDescriptionLabel"
+                                  data-first-field
                                   class="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                   rows="2"
                                   maxlength="2000"></textarea>
                         <button type="button"
                                 @click="removeStep"
-                                class="mt-0.5 rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-400"
-                                aria-label="<?= $escaper->escapeHtmlAttr(__('Remove step')) ?>">
+                                class="mt-0.5 rounded-lg p-1.5 text-gray-600 hover:bg-gray-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-600"
+                                :aria-label="stepRemoveLabel">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                             </svg>
@@ -288,6 +327,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             </noscript>
             <button type="button"
                     @click="addStep"
+                    x-ref="addStepButton"
                     disabled
                     :disabled="addLocked"
                     title="<?= $escaper->escapeHtmlAttr(__('Needs JavaScript; available once the page has loaded')) ?>"

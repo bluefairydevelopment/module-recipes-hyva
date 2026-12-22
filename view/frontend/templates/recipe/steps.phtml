@@ -13,7 +13,8 @@ if (!$steps->getSize()) {
 ?>
 <div class="blue-recipe-steps py-6">
     <h2 class="mb-4 text-2xl font-bold text-gray-900"><?= $escaper->escapeHtml(__('Method')) ?></h2>
-    <ol class="space-y-4">
+    <?php /* role="list": Safari drops the list semantics of a list without markers. */ ?>
+    <ol class="space-y-4" role="list">
         <?php $stepNumber = 0; ?>
         <?php foreach ($steps as $step): ?>
             <?php $stepNumber++; ?>

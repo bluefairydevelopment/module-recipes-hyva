@@ -17,7 +17,7 @@ $recipes = $block->getRecipeCollection();
                class="group flex flex-col overflow-hidden rounded-xl bg-white shadow-md transition-shadow hover:shadow-xl">
                 <div class="aspect-video overflow-hidden bg-gray-100">
                     <img src="<?= $escaper->escapeUrl($block->getRecipeThumbnailUrl($recipe->getThumbnail())) ?>"
-                         alt="<?= $escaper->escapeHtmlAttr($recipe->getTitle()) ?>"
+                         alt=""
                          class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                          loading="lazy"
                          width="400" height="225"/>

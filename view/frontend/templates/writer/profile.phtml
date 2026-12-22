@@ -109,10 +109,11 @@ $displayName = $writer->getNickname() ?: $writer->getName();
                     <article class="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-md transition-shadow hover:shadow-xl">
                         <a href="<?= $escaper->escapeUrl($block->getRecipeUrl($recipe->getUrlKey())) ?>"
                            class="block overflow-hidden aspect-video bg-gray-100"
-                           tabindex="-1">
+                           tabindex="-1"
+                           aria-hidden="true">
                             <img
                                 src="<?= $escaper->escapeUrl($block->getRecipeThumbnailUrl($recipe->getThumbnail())) ?>"
-                                alt="<?= $escaper->escapeHtmlAttr($recipe->getTitle()) ?>"
+                                alt=""
                                 class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                                 loading="lazy"
                                 width="400" height="225"
@@ -131,13 +132,13 @@ $displayName = $writer->getNickname() ?: $writer->getName();
                             <?php endif; ?>
                             <div class="mt-auto flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500">
                                 <?php if ($recipe->getPrepTime()): ?>
-                                    <span>&#9201; <?= $escaper->escapeHtml(__('Prep: %1 min', $recipe->getPrepTime())) ?></span>
+                                    <span><span aria-hidden="true">&#9201;</span> <?= $escaper->escapeHtml(__('Prep: %1 min', $recipe->getPrepTime())) ?></span>
                                 <?php endif; ?>
                                 <?php if ($recipe->getCookTime()): ?>
-                                    <span>&#128338; <?= $escaper->escapeHtml(__('Cook: %1 min', $recipe->getCookTime())) ?></span>
+                                    <span><span aria-hidden="true">&#128338;</span> <?= $escaper->escapeHtml(__('Cook: %1 min', $recipe->getCookTime())) ?></span>
                                 <?php endif; ?>
                                 <?php if ($recipe->getServingsMin()): ?>
-                                    <span>&#127859; <?= $escaper->escapeHtml(__('Serves: %1', $recipe->getServingsMin())) ?></span>
+                                    <span><span aria-hidden="true">&#127859;</span> <?= $escaper->escapeHtml(__('Serves: %1', $recipe->getServingsMin())) ?></span>
                                 <?php endif; ?>
                             </div>
                         </div>
