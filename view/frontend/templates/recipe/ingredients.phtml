@@ -193,7 +193,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <?= $escaper->escapeHtml($ingredient->getMeasure()) ?>
                     </span>
                 <?php endif; ?>
-                <span class="flex-1">
+                <span class="min-w-0 flex-1">
                     <?php if ($ingredient->getType() === IngredientInterface::TYPE_AFFILIATE && $ingredient->getAffiliateUrl()): ?>
                         <a href="<?= $escaper->escapeUrl($ingredient->getAffiliateUrl()) ?>"
                            target="_blank"
