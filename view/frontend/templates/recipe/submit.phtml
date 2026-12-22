@@ -21,6 +21,9 @@
  * REMOVING A ROW KEEPS THE KEYBOARD IN THE LIST. The row that held the focus may be gone, so
  * the focus moves to the row that took its place, or to the Add button when none is left.
  *
+ * WHAT WAS TYPED BEFORE A REFUSAL comes back from the core: the fields from the server, the rows through two data
+ * attributes that init() reads. A core that does not keep it has neither method below, and the form is empty.
+ *
  * @var \BlueFairy\Recipes\Block\Recipe\Submit $block
  * @var \Magento\Framework\Escaper $escaper
  * @var \Hyva\Theme\Model\ViewModelRegistry $viewModels
@@ -29,6 +32,12 @@
 use Hyva\Theme\ViewModel\HyvaCsp;
 
 $hyvaCsp = $viewModels->require(HyvaCsp::class);
+
+$draft = method_exists($block, 'getDraft') ? $block->getDraft() : [];
+$typed = static fn (string $field): string => (string) ($draft[$field] ?? '');
+$photoLimit = method_exists($block, 'getPhotoLimitLabel') ? $block->getPhotoLimitLabel() : '';
+$photoMaxBytes = method_exists($block, 'getPhotoMaxBytes') ? $block->getPhotoMaxBytes() : 0;
+$photoNote = $photoLimit !== '' || !empty($draft['photo']);
 ?>
 <script>
     function blueRecipeSubmit() {
@@ -43,6 +52,35 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             // disabled; :title is bound to this, and Alpine removes an attribute
             // bound to null, so the title goes when the buttons start to work.
             addHint: null,
+            photoError: '',
+            photoMessage: '<?= $escaper->escapeJs(
+                __('This photo is too large. Please choose one of %1 or smaller.', $photoLimit)
+            ) ?>',
+            init() {
+                const typed = this.$el.dataset;
+                this.ingredients = this.draftRows(typed.draftIngredients).map(row => (
+                    { measure: row.measure || '', label: row.label || '' }
+                ));
+                this.steps = this.draftRows(typed.draftSteps).map(row => (
+                    { description: row.description || '' }
+                ));
+            },
+            draftRows(json) {
+                try {
+                    const rows = JSON.parse(json || '[]');
+                    return Array.isArray(rows) ? rows : [];
+                } catch (error) {
+                    return [];
+                }
+            },
+            // The browser does not send the form while a field has a validation message.
+            checkPhoto(event) {
+                const input = event.target;
+                const limit = Number(input.dataset.maxBytes);
+                const file = input.files[0];
+                this.photoError = file && limit && file.size > limit ? this.photoMessage : '';
+                input.setCustomValidity(this.photoError);
+            },
             addIngredient() {
                 this.ingredients.push({ measure: '', label: '' });
             },
@@ -132,7 +170,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
 </script>
 <?php $hyvaCsp->registerInlineScript() ?>
 
-<div class="blue-recipe-submit max-w-3xl mx-auto py-8" x-data="blueRecipeSubmit">
+<div class="blue-recipe-submit max-w-3xl mx-auto py-8"
+     data-draft-ingredients="<?= $escaper->escapeHtmlAttr($typed('ingredients_json')) ?>"
+     data-draft-steps="<?= $escaper->escapeHtmlAttr($typed('steps_json')) ?>"
+     x-data="blueRecipeSubmit">
     <h1 class="mb-6 text-2xl font-bold text-gray-900"><?= $escaper->escapeHtml(__('Submit a Recipe')) ?></h1>
 
     <?php if (!$block->canSubmit()): ?>
@@ -165,6 +206,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                     <input type="text"
                            id="submit-title"
                            name="title"
+                           value="<?= $escaper->escapeHtmlAttr($typed('title')) ?>"
                            class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                            required
                            maxlength="255"/>
@@ -177,7 +219,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                               name="short_description"
                               class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                               rows="3"
-                              maxlength="1000"></textarea>
+                              maxlength="1000"><?= $escaper->escapeHtml($typed('short_description')) ?></textarea>
                 </div>
                 <div>
                     <label for="submit-thumbnail" class="mb-1 block text-sm font-medium text-gray-700">
@@ -187,7 +229,21 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                            id="submit-thumbnail"
                            name="thumbnail"
                            class="block w-full text-sm text-gray-500 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
-                           accept="image/jpeg,image/png,image/gif,image/webp"/>
+                           accept="image/jpeg,image/png,image/gif,image/webp"
+                           data-max-bytes="<?= (int) $photoMaxBytes ?>"
+                           aria-describedby="submit-thumbnail-note submit-thumbnail-error"
+                           @change="checkPhoto"/>
+                    <?php if ($photoNote): ?>
+                        <p id="submit-thumbnail-note" class="text-sm text-gray-700">
+                            <?php if ($photoLimit !== ''): ?>
+                                <?= $escaper->escapeHtml(__('JPEG, PNG, GIF or WebP, %1 or smaller.', $photoLimit)) ?>
+                            <?php endif; ?>
+                            <?php if (!empty($draft['photo'])): ?>
+                                <strong><?= $escaper->escapeHtml(__('Please choose your photo again.')) ?></strong>
+                            <?php endif; ?>
+                        </p>
+                    <?php endif; ?>
+                    <p id="submit-thumbnail-error" class="text-sm text-red-700" role="alert" x-text="photoError"></p>
                 </div>
             </div>
         </fieldset>
@@ -201,6 +257,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <?= $escaper->escapeHtml(__('Prep Time (min)')) ?>
                     </label>
                     <input type="number" id="submit-prep-time" name="prep_time"
+                           value="<?= $escaper->escapeHtmlAttr($typed('prep_time')) ?>"
                            class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                            min="0" max="9999"/>
                 </div>
@@ -209,6 +266,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <?= $escaper->escapeHtml(__('Cook Time (min)')) ?>
                     </label>
                     <input type="number" id="submit-cook-time" name="cook_time"
+                           value="<?= $escaper->escapeHtmlAttr($typed('cook_time')) ?>"
                            class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                            min="0" max="9999"/>
                 </div>
@@ -217,6 +275,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <?= $escaper->escapeHtml(__('Servings (min)')) ?>
                     </label>
                     <input type="number" id="submit-servings-min" name="servings_min"
+                           value="<?= $escaper->escapeHtmlAttr($typed('servings_min')) ?>"
                            class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                            min="1" max="999"/>
                 </div>
@@ -225,6 +284,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
                         <?= $escaper->escapeHtml(__('Servings (max)')) ?>
                     </label>
                     <input type="number" id="submit-servings-max" name="servings_max"
+                           value="<?= $escaper->escapeHtmlAttr($typed('servings_max')) ?>"
                            class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                            min="1" max="999"/>
                 </div>
