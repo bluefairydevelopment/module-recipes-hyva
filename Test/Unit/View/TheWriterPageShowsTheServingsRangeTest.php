@@ -27,6 +27,7 @@ class TheWriterPageShowsTheServingsRangeTest extends TestCase
     /**
      * @param int|null $max
      * @param string $expected
+     * @dataProvider servings
      */
     #[DataProvider('servings')]
     public function testTheServings(?int $max, string $expected): void

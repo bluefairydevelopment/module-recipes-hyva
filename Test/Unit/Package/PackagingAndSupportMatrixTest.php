@@ -367,7 +367,8 @@ class PackagingAndSupportMatrixTest extends TestCase
             if ($relative === 'CHANGELOG.md') {
                 $text = str_replace('it was `^1.3`', '', self::currentRelease($text));
             }
-            if (str_contains($text, '^1.3')) {
+            // ^1.3.11 is the Hyva theme module, not the core.
+            if (preg_match('/\^1\.3(?!\.?\d)/', $text) === 1) {
                 $found[] = $relative;
             }
         }
