@@ -1,20 +1,5 @@
 # Changelog — BlueFairy_RecipesHyva
 
-## 1.5.2 — 2026-12-21
-
-Works with `bluefairy/module-recipes` 1.4.0 and later. The two changes below need 1.4.1; with 1.4.0 the
-submission form works as before. To update both packages in one command:
-
-```bash
-composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
-```
-
-### Fixed
-
-- **A recipe submission that is refused comes back with everything that was typed**, ingredients and steps
-  included. The shopper only has to choose the photo again.
-- **The submission form shows how large a photo may be**, and says that a photo is too large before it is sent.
-
 ## 1.5.1 — 2026-12-21
 
 Works with `bluefairy/module-recipes` 1.4.0 and later. To update both packages in one command:
@@ -25,6 +10,12 @@ composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
 
 The templates use new Tailwind classes, so rebuild your theme's CSS after updating (see the README's
 Tailwind CSS Source Scanning section).
+
+### Fixed — submission form (needs `bluefairy/module-recipes` 1.4.1; with 1.4.0 the form works as before)
+
+- **A recipe submission that is refused comes back with everything that was typed**, ingredients and steps
+  included. The shopper only has to choose the photo again.
+- **The submission form shows how large a photo may be**, and says that a photo is too large before it is sent.
 
 ### Fixed — messages and add to cart
 
