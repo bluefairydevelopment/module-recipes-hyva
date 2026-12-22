@@ -2,6 +2,9 @@
 
 ## 1.5.1 — 2026-12-21
 
+**Requires `hyva-themes/magento2-theme-module` 1.3.11 or later** (`^1.3.11`; it was `^1.0`). The templates use a
+part of the Hyvä theme module that older releases do not have.
+
 Works with `bluefairy/module-recipes` 1.4.0 and later. To update both packages in one command:
 
 ```bash

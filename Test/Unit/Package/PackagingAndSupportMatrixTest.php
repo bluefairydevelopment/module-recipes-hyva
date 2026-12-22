@@ -375,6 +375,17 @@ class PackagingAndSupportMatrixTest extends TestCase
         self::assertSame([], $found, 'shipped documents that still name ^1.3');
     }
 
+    /** 1.3.11 is the first theme module with the HyvaCsp view model, which the templates with scripts require. */
+    public function testTheThemeModuleConstraintStartsWhereHyvaCspDoes(): void
+    {
+        self::assertSame(
+            '^1.3.11',
+            (string) (self::composer()['require']['hyva-themes/magento2-theme-module'] ?? '')
+        );
+        $readme = (string) file_get_contents(self::ROOT . '/README.md');
+        self::assertStringContainsString('`hyva-themes/magento2-theme-module ^1.3.11`', $readme);
+    }
+
     /** The changelog's entry for the release being made: from its first "## " heading to the next. */
     private static function currentRelease(string $changelog): string
     {

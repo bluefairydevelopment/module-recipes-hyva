@@ -12,7 +12,7 @@ Hyvä theme companion for [BlueFairy_Recipes](https://hyva.bluefairydevelopment.
 
 - Magento Open Source or Adobe Commerce 2.4.8 or 2.4.9 (`magento/framework ~103.0.8`). The constraint refuses 2.4.7 and earlier and any 103.1 framework.
 - PHP 8.3, 8.4 or 8.5 (composer.json admits `~8.3.0||~8.4.0||~8.5.0`).
-- [Hyvä Theme](https://hyva.io/) (`hyva-themes/magento2-theme-module ^1.0`)
+- [Hyvä Theme](https://hyva.io/) (`hyva-themes/magento2-theme-module ^1.3.11`)
 - `BlueFairy_Recipes ^1.4` (the core module, installed first). Since 1.5.0 the review form posts as an ordinary form when Alpine has not run, and only the core's 1.4.0 review controller answers such a post; 1.3 answers with JSON only.
 
 ---
