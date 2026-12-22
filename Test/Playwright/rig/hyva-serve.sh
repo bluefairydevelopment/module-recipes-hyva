@@ -37,7 +37,7 @@
 # <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
 # taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
 # $PW_ROOT defaults to ~/it-recipes-pw. RECIPES_VERSION and RECIPES_HYVA_VERSION are the versions the path
-# repositories give the two packages (defaults 1.4.0 and 1.5.0).
+# repositories give the two packages (defaults 1.4.1 and 1.5.0).
 set -u
 cmd=${1:-}; v=${2:-}
 usage() {
@@ -53,7 +53,7 @@ PKGS=$C-packages
 DB=pwh$v
 CONF=$HOME/.config/bluefairy
 P=php$(cat "$CONF/php-m$v")
-VER=${RECIPES_VERSION:-1.4.0}
+VER=${RECIPES_VERSION:-1.4.1}
 HVER=${RECIPES_HYVA_VERSION:-1.5.0}
 PORT=5$v
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -334,15 +334,19 @@ test)
     case "$MODE" in strict|plain) ;; *) usage ;; esac
     shift 4
     PW_INSTALL=m$v pw_lock "recipes hyva playwright $MODE | m$v" 1800 || exit $?
-    # Before npm ci reads the tree's package-lock.json: an uploaded tree must be the snapshot its record names
-    # (pw_verify_upload, inside pw_e2e_begin), or nothing from it is installed or run.
-    pw_e2e_begin "$HYVA" || exit $?
+    # Before npm ci reads the tree's package-lock.json: an uploaded tree must be the snapshot its record names, and a
+    # checkout must hold no untracked spec (pw_verify_tree), or nothing from it is installed or run. The run folder and
+    # LATEST are written only after npm ci and the browser install succeed (pw_e2e_begin, below).
+    HYVA=$(cd "$HYVA" && pwd -P) || exit 1
+    [ -z "${E2E_BASE_TREE:-}" ] || E2E_BASE_TREE=$(cd "$E2E_BASE_TREE" && pwd -P) || exit 1
+    pw_verify_tree "$HYVA" || exit $?
     cd "$HYVA/Test/Playwright" || exit 1
     npm ci --no-audit --no-fund > /dev/null || exit 1
     # The browser build THIS Playwright version needs, into the throwaway root (the box's ~/.cache holds another
     # version's build, and a run without its own fails at launch with no page and no screenshot: M2MAP-1090).
     export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/ms-playwright}
     npx --no-install playwright install chromium > /dev/null || exit 1
+    pw_e2e_begin "$HYVA" || exit $?
     # What the store view "default" really is, from the store's database: its theme and its CSP rows.
     theme=$(sudo mariadb -N "$DB" <<< "SELECT t.theme_path FROM theme t JOIN core_config_data c ON c.value = t.theme_id
         WHERE c.path = 'design/theme/theme_id' AND c.scope = 'stores'
