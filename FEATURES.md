@@ -44,12 +44,11 @@ Hyvä loads the Alpine **CSP build** by itself whenever `script-src` forbids `un
 - no template uses `x-model`, which the CSP build cannot write back through;
 - controls are server-rendered markup that Alpine enhances, not markup Alpine creates, so the page is usable where it does not run.
 
-**With Magento's built-in page cache, a strict policy needs one more module.** Hyvä allows the inline
+**Use Varnish if you enforce a strict policy.** Hyvä allows the inline
 scripts of a cacheable page by adding their hashes to the `Content-Security-Policy` header, and the
 built-in page cache stores a page before that header is written. A page served from it then arrives
-without the hashes and the browser refuses its inline scripts, Hyvä's own included. Our
-`bluefairy/module-csp-page-cache` stores the header with the page. Varnish caches the whole response,
-header included, and does not need it.
+without the hashes and the browser refuses its inline scripts, Hyvä's own included. Varnish caches the
+whole response, header included, so it does not have this problem.
 
 Automated tests over all 14 templates enforce each of the points in the list above, with the Alpine CSP build's own evaluator as the reference.
 

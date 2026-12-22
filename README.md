@@ -102,12 +102,11 @@ not run. So, in this package:
 - every control that matters is server-rendered markup, enhanced by Alpine rather than created
   by it.
 
-**With Magento's built-in page cache, a strict policy needs one more module.** Hyvä allows the inline
+**Use Varnish if you enforce a strict policy.** Hyvä allows the inline
 scripts of a cacheable page by adding their hashes to the `Content-Security-Policy` header, and the
 built-in page cache stores a page before that header is written. A page served from it then arrives
-without the hashes and the browser refuses its inline scripts, Hyvä's own included. Our
-`bluefairy/module-csp-page-cache` stores the header with the page. Varnish caches the whole response,
-header included, and does not need it.
+without the hashes and the browser refuses its inline scripts, Hyvä's own included. Varnish caches the
+whole response, header included, so it does not have this problem.
 
 The intent is that these templates behave the same on a store with CSP enforced and on one
 without. If you run CSP, the storefront policies live under
