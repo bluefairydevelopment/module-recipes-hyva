@@ -11,7 +11,7 @@ composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
 The templates use new Tailwind classes, so rebuild your theme's CSS after updating (see the README's
 Tailwind CSS Source Scanning section).
 
-### Fixed — submission form (needs `bluefairy/module-recipes` 1.4.1; with 1.4.0 the form works as before)
+### Fixed — submission form (needs `bluefairy/module-recipes` 1.5.0; with 1.4.0 the form works as before)
 
 - **A recipe submission that is refused comes back with everything that was typed**, ingredients and steps
   included. The shopper only has to choose the photo again.
@@ -28,12 +28,14 @@ Tailwind CSS Source Scanning section).
   Hyvä does not listen to, so a refused review gave no reason.
 - **The add-to-cart button is shown only when an ingredient is linked to a store product.**
 
-### Fixed — sharing and reviews
+### Fixed — sharing, reviews and writer pages
 
 - **Shared links open the recipe.** Every share link and the copied link led to a "not found" page.
 - **Copying the link never fails silently.** Where the browser cannot copy, the message shows the link.
 - **The thank-you text after a review matches the store's approval setting.** It said "pending
   approval" also on stores that publish reviews at once.
+- **A writer's page shows the whole range of servings** of a recipe, such as "4–6". It showed only the
+  smaller number.
 - **Review dates follow the store's locale and time zone** instead of the raw database value.
 
 ### Fixed — accessibility
@@ -42,7 +44,7 @@ Tailwind CSS Source Scanning section).
   form has a dark outline, and the rating is announced as required and together with its error message.
 - Error messages and the Facebook, Twitter and Instagram share buttons have enough contrast, and the
   share buttons and the remove buttons on the submission form show a clear focus ring.
-- Keyboard focus is kept: it moves to the thank-you text after a review, to the nearest row after one
+- Keyboard focus is kept: it stays on the button while a review is sent, moves to the thank-you text after it, to the nearest row after one
   is removed from the submission form, into the affiliate drawer when it opens, and stays on Share
   when the share sheet is closed.
 - Ingredient and step rows on the submission form carry their number in every label.

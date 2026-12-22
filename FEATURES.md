@@ -27,9 +27,10 @@ All Luma `.phtml` templates are replaced with Tailwind CSS + Alpine.js equivalen
 
 ## Storefront Behaviour
 
-- **Server-rendered filters and search** — the recipe listing's toolbar is a plain GET form with a Search button and an Apply button. Submitting it reloads the page with the results. The selected option and the keyword are rendered by the server, so the controls state the page you are on; Clear is an ordinary link. There is no JavaScript in this template.
+- **Server-rendered filters and search** — the recipe listing's toolbar is a plain GET form with a search button (a magnifying glass in the search box) and an Apply button. Submitting it reloads the page with the results. The selected option and the keyword are rendered by the server, so the controls state the page you are on; Clear is an ordinary link. There is no JavaScript in this template.
 - **Add-to-cart feedback** — reactive button state (idle → loading spinner → success tick) when adding the linked ingredient products to the cart, a message that says how many were added and names any that were skipped, and an updated minicart. The button is shown only when an ingredient is linked to a store product.
 - **Review form** — a real posting form with the form key. Alpine submits it in the background and shows a thank-you panel with the store's answer (published, or waiting for approval); the same form posts normally where Alpine is unavailable. The rating is a native radio group: one tab stop, arrow-key selection, and it submits with no JavaScript.
+- **Submission form** — with core 1.5.0 or later, a refused submission comes back filled in and the form shows how large a photo may be. No page links to the form; add the link to `/recipes/index/submit` yourself.
 - **Affiliate drawer** — off-canvas slide-in panel listing affiliate ingredient links. It moves focus to its close button on open, traps Tab inside the panel, marks the rest of the page `inert`, closes on the Escape key and on a click on the backdrop, and restores focus to the control that opened it.
 
 ---

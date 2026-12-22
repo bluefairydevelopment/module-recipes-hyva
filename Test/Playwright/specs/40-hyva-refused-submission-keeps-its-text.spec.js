@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 
 /**
  * A refused submission comes back filled in, rows included, and a photo that is too large is noticed before it is
- * sent. Runs in both modes (strict CSP and plain). Needs a core that keeps the draft (1.4.1).
+ * sent. Runs in both modes (strict CSP and plain). Needs a core that keeps the draft (1.5.0).
  * Store: rig/hyva-serve.sh.
  */
 const FORM = '/recipes/index/submit/';

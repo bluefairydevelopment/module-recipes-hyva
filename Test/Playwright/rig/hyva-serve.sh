@@ -37,7 +37,7 @@
 # <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
 # taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
 # $PW_ROOT defaults to ~/it-recipes-pw. RECIPES_VERSION and RECIPES_HYVA_VERSION are the versions the path
-# repositories give the two packages (defaults 1.4.1 and 1.5.1).
+# repositories give the two packages (defaults 1.5.0 and 1.5.1).
 set -u
 cmd=${1:-}; v=${2:-}
 usage() {
@@ -53,7 +53,7 @@ PKGS=$C-packages
 DB=pwh$v
 CONF=$HOME/.config/bluefairy
 P=php$(cat "$CONF/php-m$v")
-VER=${RECIPES_VERSION:-1.4.1}
+VER=${RECIPES_VERSION:-1.5.0}
 HVER=${RECIPES_HYVA_VERSION:-1.5.1}
 PORT=5$v
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -41,10 +41,10 @@ HTML LONG DESCRIPTION
       <li><strong>Rebuild the theme CSS</strong>: run <code>bin/magento hyva:config:generate</code>, then your theme's Tailwind build. The module registers its own Tailwind source, so no manual source paths are needed.</li>
     </ol>
 
-    <h2>Licensed With BlueFairy_Recipes</h2>
+    <h2>Free, Under the MIT Licence</h2>
     <p>
-      The licence agreement defines the licensed software as the packages BlueFairy_Recipes and
-      BlueFairy_RecipesHyva together. Install only the packages your storefront needs.
+      This companion is free and open source. It is not part of the licence agreement of the core
+      module, <code>bluefairy/module-recipes</code>, which is required and sold separately.
     </p>
 
     <h2>Requirements</h2>
