@@ -6,6 +6,10 @@ page errors, 0 Alpine warnings and 0 Content Security Policy violations. A page 
 of errors, so it also requires the components to work: the review form's own validation answers a blank submit,
 and the submission form adds and removes ingredient and step rows.
 
+`specs/30-hyva-shopper-sees.spec.js` checks what the shopper sees: the message and the cart icon's number after an
+add to cart (also from a page the full page cache stored for another visitor), an accepted and a refused review, a
+shared address that answers 200, and where the focus is after a row is removed or the share sheet is closed.
+
 It runs twice against the same store: once in `strict` mode (`Hyva/default-csp`, with an enforced policy whose
 `script-src` allows neither `'unsafe-inline'` nor `'unsafe-eval'`, so Hyvä loads Alpine's CSP build) and once in
 `plain` mode (`Hyva/default`, no policy). Each run checks the response headers match its mode.

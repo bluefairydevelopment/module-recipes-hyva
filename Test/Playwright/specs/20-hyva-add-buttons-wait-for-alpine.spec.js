@@ -59,11 +59,11 @@ test("the submission form's Add buttons are disabled until Alpine runs, then wor
     for (const button of [addIngredient, addStep]) {
         await expect(button, 'once Alpine has run: no reason left behind').not.toHaveAttribute('title');
     }
-    const ingredients = page.locator('input[aria-label="Ingredient name"]');
+    const ingredients = page.locator('input[aria-label^="Ingredient "][aria-label$=" name"]');
     const before = await ingredients.count();
     await addIngredient.click();
     await expect(ingredients).toHaveCount(before + 1);
-    const steps = page.locator('textarea[aria-label="Step description"]');
+    const steps = page.locator('textarea[aria-label^="Step "][aria-label$=" description"]');
     const stepsBefore = await steps.count();
     await addStep.click();
     await expect(steps).toHaveCount(stepsBefore + 1);

@@ -125,7 +125,7 @@ test('the recipe submission form adds and removes rows: Alpine runs', async ({ p
     const found = await watch(page);
     await visit(page, '/recipes/index/submit/', 'submission form');
 
-    const ingredients = page.locator('input[aria-label="Ingredient name"]');
+    const ingredients = page.locator('input[aria-label^="Ingredient "][aria-label$=" name"]');
     const before = await ingredients.count();
     await page.locator('button[\\@click="addIngredient"]').click();
     await expect(ingredients).toHaveCount(before + 1);
@@ -141,7 +141,7 @@ test('the recipe submission form adds and removes rows: Alpine runs', async ({ p
 
     // What the form will POST for the steps: the text under `description`, the key the core's moderator view and its
     // approval read. Sent as `instruction`, the moderator saw "No steps were submitted."
-    await page.locator('textarea[aria-label="Step description"]').last().fill('Mix everything.');
+    await page.locator('textarea[aria-label^="Step "][aria-label$=" description"]').last().fill('Mix everything.');
     const posted = JSON.parse(await page.locator('input[name="steps_json"]').inputValue());
     expect(posted[posted.length - 1], 'the last step row as the form will post it').toEqual({
         sort_order: posted.length,

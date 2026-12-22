@@ -10,3 +10,5 @@ Nothing here ships: `scripts/` and `Test/` are left out of the package.
   already used. The run folder is created only after `npm ci` succeeds.
 - `hyva-serve.sh setup` keeps the Hyvä theme the served store has. It asked for `^1.5` again, which composer refuses
   once a newer theme than the store's is out.
+- `specs/30-hyva-shopper-sees.spec.js` checks the messages, the cart icon, the shared address and the focus in the
+  browser; `hyva-serve.sh setup` turns the copy-link button on for it.

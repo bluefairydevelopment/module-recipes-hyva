@@ -37,7 +37,7 @@
 # <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
 # taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
 # $PW_ROOT defaults to ~/it-recipes-pw. RECIPES_VERSION and RECIPES_HYVA_VERSION are the versions the path
-# repositories give the two packages (defaults 1.4.1 and 1.5.0).
+# repositories give the two packages (defaults 1.4.1 and 1.5.1).
 set -u
 cmd=${1:-}; v=${2:-}
 usage() {
@@ -54,7 +54,7 @@ DB=pwh$v
 CONF=$HOME/.config/bluefairy
 P=php$(cat "$CONF/php-m$v")
 VER=${RECIPES_VERSION:-1.4.1}
-HVER=${RECIPES_HYVA_VERSION:-1.5.0}
+HVER=${RECIPES_HYVA_VERSION:-1.5.1}
 PORT=5$v
 HERE=$(cd "$(dirname "$0")" && pwd)
 STRICT_PATHS="csp/mode/storefront/report_only csp/policies/storefront/scripts/inline csp/policies/storefront/scripts/eval"
@@ -305,6 +305,8 @@ setup)
     $P bin/magento config:set web/seo/use_rewrites 1
     $P bin/magento config:set blue_recipes/recipe_submissions/allow_guest_submissions 1
     $P bin/magento config:set blue_recipes/recipe_reviews/allow_guest_reviews 1
+    # The copy-link button (specs/30) is off by default.
+    $P bin/magento config:set blue_recipes/recipe_list/instagram_share_enabled 1
     $P bin/magento module:status BlueFairy_Recipes BlueFairy_RecipesHyva BlueFairy_CspPageCache
     n=$(sudo mariadb -N "$DB" <<< "SELECT COUNT(*) FROM blue_recipe WHERE is_enabled = 1")
     [ "$n" -gt 0 ] || { echo "no enabled demo recipe was installed: the pages under test would be empty" >&2; exit 1; }
