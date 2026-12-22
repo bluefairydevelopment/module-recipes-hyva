@@ -10,7 +10,7 @@
  * nothing until Alpine clones it). The base package's review controller
  * answers a non-XHR POST with a session message and a redirect, so a native
  * submit degrades correctly. Alpine only enhances what is already there:
- * x-show, a bound class, a disabled state and @submit.prevent. The thank-you
+ * x-show, a bound class, a busy state and @submit.prevent. The thank-you
  * panel may stay in x-if, because it is the one thing that must NOT exist
  * before anything has been submitted. It says what the controller answered, because a
  * review is published at once on a store that approves reviews automatically, and it takes
@@ -73,6 +73,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             notSubmitted() {
                 return !this.submitted;
             },
+            // Not the disabled attribute: a disabled button loses the keyboard focus.
+            submitClass() {
+                return this.loading ? 'cursor-not-allowed opacity-60' : '';
+            },
             submitLabel() {
                 return this.loading ? this.labels.submitting : this.labels.idle;
             },
@@ -105,6 +109,10 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
             // THE FORM IS THE MODEL. The form key and the recipe id are fields
             // in it, so they travel without being mirrored in component state.
             async submitReview(event) {
+                if (this.loading) {
+                    return;
+                }
+
                 const data = new FormData(event.target);
 
                 if (!this.validate(data)) {
@@ -363,8 +371,9 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
 
                     <button
                         type="submit"
-                        class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                        :disabled="loading"
+                        class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                        :class="submitClass"
+                        :aria-disabled="loading"
                         :aria-busy="loading"
                     >
                         <svg x-show="loading" x-cloak class="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">

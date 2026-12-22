@@ -142,6 +142,33 @@ test('a review is thanked for in the words of the store, and a refused one says 
     await expect(page.locator('#review-text'), 'what was typed is still there').toHaveValue('Turned out well.');
 });
 
+test('while a review is sent the button keeps the focus and sends nothing twice', async ({ page }) => {
+    const [url] = await recipeUrls(page);
+    /** @type {Array<() => void>} */
+    const held = [];
+    await page.route(/\/recipes\/ajax\/review/, async (route) => {
+        await new Promise((resolve) => held.push(() => resolve(undefined)));
+        await route.fulfill({ json: { success: false, message: 'Please wait a minute.' } });
+    });
+    await page.goto(url);
+    await page.locator('#review-nickname').fill('Test shopper');
+    await page.locator('label[for="review-rating-4"]').click();
+    await page.locator('#review-text').fill('Turned out well.');
+
+    const button = page.locator('#recipe-review-form button[type="submit"]');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Enter');
+    await expect(button).toBeFocused();
+    expect(held).toHaveLength(1);
+
+    held[0]();
+    await expect(messages(page)).toContainText('Please wait a minute.');
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(button).toBeFocused();
+});
+
 /** Gives the page a share sheet that ends as `outcome` says, and records what was handed to it. */
 async function withShareSheet(page, outcome) {
     await page.addInitScript((name) => {

@@ -127,4 +127,18 @@ class TheReviewsReadWellTest extends TestCase
             $html
         );
     }
+
+    /** A disabled button loses the keyboard focus, and pressing Enter in a field must not send a second review. */
+    public function testTheSubmitButtonKeepsTheFocusWhileTheReviewIsSent(): void
+    {
+        $html = $this->render();
+
+        self::assertSame(1, preg_match('/<button\b[^>]*type="submit"[^>]*>/', $html, $m));
+        self::assertDoesNotMatchRegularExpression('/\s:?disabled=/', $m[0]);
+        self::assertStringContainsString(':aria-disabled="loading"', $m[0]);
+        self::assertMatchesRegularExpression(
+            '/async submitReview\(event\) \{\s*if \(this\.loading\) \{\s*return;/',
+            $html
+        );
+    }
 }

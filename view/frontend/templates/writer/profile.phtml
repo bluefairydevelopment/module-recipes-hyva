@@ -138,7 +138,13 @@ $displayName = $writer->getNickname() ?: $writer->getName();
                                     <span><span aria-hidden="true">&#128338;</span> <?= $escaper->escapeHtml(__('Cook: %1 min', $recipe->getCookTime())) ?></span>
                                 <?php endif; ?>
                                 <?php if ($recipe->getServingsMin()): ?>
-                                    <span><span aria-hidden="true">&#127859;</span> <?= $escaper->escapeHtml(__('Serves: %1', $recipe->getServingsMin())) ?></span>
+                                    <?php
+                                    $servings = $recipe->getServingsMin();
+                                    if ($recipe->getServingsMax() && $recipe->getServingsMax() !== $recipe->getServingsMin()) {
+                                        $servings .= '–' . $recipe->getServingsMax();
+                                    }
+                                    ?>
+                                    <span><span aria-hidden="true">&#127859;</span> <?= $escaper->escapeHtml(__('Serves: %1', $servings)) ?></span>
                                 <?php endif; ?>
                             </div>
                         </div>
