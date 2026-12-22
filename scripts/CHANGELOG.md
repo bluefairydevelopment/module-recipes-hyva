@@ -8,3 +8,5 @@ Nothing here ships: `scripts/` and `Test/` are left out of the package.
   `scripts/tests/test-pw-verify-upload.sh` shows each check refusing: an upload folder that starts with `-` or has a
   `.` or `..` segment, a file the upload's record does not name, an untracked or ignored spec, and a run folder that is
   already used. The run folder is created only after `npm ci` succeeds.
+- `hyva-serve.sh setup` keeps the Hyvä theme the served store has. It asked for `^1.5` again, which composer refuses
+  once a newer theme than the store's is out.

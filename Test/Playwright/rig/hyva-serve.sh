@@ -282,8 +282,12 @@ setup)
         "{\"type\":\"path\",\"url\":\"$PKGS/module-recipes\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes\":\"$VER\"}}}"
     $P -d memory_limit=-1 /usr/local/bin/composer config repositories.module-recipes-hyva \
         "{\"type\":\"path\",\"url\":\"$PKGS/module-recipes-hyva\",\"options\":{\"symlink\":false,\"versions\":{\"bluefairy/module-recipes-hyva\":\"$HVER\"}}}"
+    # The theme the served store has, at its version. Asking for it again would move it alone, away from the theme
+    # module it is locked with, and composer refuses that once a newer theme is out.
+    theme=
+    [ -d vendor/hyva-themes/magento2-default-theme ] || theme="hyva-themes/magento2-default-theme:^1.5"
     $P -d memory_limit=-1 /usr/local/bin/composer require --no-interaction \
-        "bluefairy/module-recipes:$VER" "bluefairy/module-recipes-hyva:$HVER" "hyva-themes/magento2-default-theme:^1.5"
+        "bluefairy/module-recipes:$VER" "bluefairy/module-recipes-hyva:$HVER" $theme
     placed
     csp_page_cache
     pw_db_user "$DB"
