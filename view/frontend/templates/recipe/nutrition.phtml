@@ -7,7 +7,7 @@
 
 $nutritionCollection = $block->getNutrition();
 
-if ($nutritionCollection === null || !$nutritionCollection->getSize()) {
+if ($nutritionCollection === null || count($nutritionCollection) === 0) {
     return;
 }
 

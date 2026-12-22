@@ -35,7 +35,7 @@ class TheReviewsReadWellTest extends TestCase
         $review->method('getCreatedAt')->willReturn('2026-03-04 05:06:07');
 
         $collection = $this->createStub(Collection::class);
-        $collection->method('getSize')->willReturn(1);
+        $collection->method('count')->willReturn(1);
         $collection->method('getIterator')->willReturn(new \ArrayIterator([$review]));
 
         $recipe = $this->createStub(RecipeInterface::class);

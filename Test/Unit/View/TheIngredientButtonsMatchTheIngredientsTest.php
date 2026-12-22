@@ -47,7 +47,7 @@ class TheIngredientButtonsMatchTheIngredientsTest extends TestCase
         }
 
         $collection = $this->createStub(Collection::class);
-        $collection->method('getSize')->willReturn(count($items));
+        $collection->method('count')->willReturn(count($items));
         $collection->method('getItems')->willReturn($items);
 
         $block = $this->createStub(View::class);

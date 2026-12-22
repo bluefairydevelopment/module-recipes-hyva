@@ -153,7 +153,7 @@ $hyvaCsp = $viewModels->require(HyvaCsp::class);
     </h2>
 
     <!-- Existing Reviews -->
-    <?php if ($reviews->getSize() > 0): ?>
+    <?php if (count($reviews) > 0): ?>
         <div class="mb-8 space-y-4">
             <?php foreach ($reviews as $review): ?>
                 <div class="rounded-xl border border-gray-100 bg-gray-50 p-4">

@@ -46,7 +46,7 @@ use Hyva\Theme\ViewModel\HyvaCsp;
 
 $ingredients = $block->getIngredients();
 
-if (!$ingredients->getSize()) {
+if (count($ingredients) === 0) {
     return;
 }
 
