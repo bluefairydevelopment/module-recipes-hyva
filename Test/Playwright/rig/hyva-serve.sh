@@ -37,7 +37,7 @@
 # <v> is 249 or 248. Never writes /var/www/m<v> (rsync only reads it) or its database. The box's queue lock is
 # taken through the rig's own rig-lib.sh, uploaded to $PW_ROOT/rig-lib.sh; no password reaches a command line.
 # $PW_ROOT defaults to ~/it-recipes-pw. RECIPES_VERSION and RECIPES_HYVA_VERSION are the versions the path
-# repositories give the two packages (defaults 1.4.0 and 1.5.0).
+# repositories give the two packages (defaults 1.4.1 and 1.5.0).
 set -u
 cmd=${1:-}; v=${2:-}
 usage() {
@@ -53,7 +53,7 @@ PKGS=$C-packages
 DB=pwh$v
 CONF=$HOME/.config/bluefairy
 P=php$(cat "$CONF/php-m$v")
-VER=${RECIPES_VERSION:-1.4.0}
+VER=${RECIPES_VERSION:-1.4.1}
 HVER=${RECIPES_HYVA_VERSION:-1.5.0}
 PORT=5$v
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -337,6 +337,7 @@ test)
     # Before npm ci reads the tree's package-lock.json: an uploaded tree must be the snapshot its record names, and a
     # checkout must hold no untracked spec (pw_verify_tree), or nothing from it is installed or run. The run folder and
     # LATEST are written only after npm ci and the browser install succeed (pw_e2e_begin, below).
+    HYVA=$(cd "$HYVA" && pwd -P) || exit 1
     pw_verify_tree "$HYVA" || exit $?
     cd "$HYVA/Test/Playwright" || exit 1
     npm ci --no-audit --no-fund > /dev/null || exit 1

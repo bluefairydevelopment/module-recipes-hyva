@@ -25,7 +25,7 @@ class TheRigUploadChecksRefuseTest extends TestCase
 {
     private const ROOT_MARKER = 'etc/module.xml';
 
-    private const CASES = 43;
+    private const CASES = 59;
 
     private static function root(): string
     {

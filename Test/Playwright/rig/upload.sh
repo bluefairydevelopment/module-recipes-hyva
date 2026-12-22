@@ -6,7 +6,7 @@
 #
 # (bluefairy/module-recipes, the base module, is uploaded as "tree" with its own Recipes/Test/Playwright/rig/upload.sh.)
 # <shell command...> is given one argument, a shell command line, and the upload on its stdin; `bash -c` writes on
-# this machine instead. The command line is POSIX sh, so any login shell runs it; only the final check runs under bash.
+# this machine instead. The command line is POSIX sh, so a POSIX login shell (sh, dash, bash, zsh) runs it; only the final check runs under bash.
 # It starts in the home directory (`cd`), and under ${UPLOAD_DIR:-it-recipes-pw/src} (relative to that home directory,
 # or absolute; letters, digits, . _ / and - only, not starting with -, no . or .. path segment) it writes:
 #

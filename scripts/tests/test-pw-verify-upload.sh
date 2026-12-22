@@ -26,6 +26,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PFX=
 RIG_REL="${PFX}Test/Playwright/rig"
 RIG="$ROOT/$RIG_REL"
+SERVE=$(ls "$RIG"/*-serve.sh)
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/pw-verify-upload.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -93,7 +94,7 @@ mkdir -p "$WORK/home"
 out=$(upload "$REPO/${PFX}Test" t x/y); rc=$?
 check "U1 an upload with UPLOAD_DIR=x/y, run from inside the checkout, holds" 0 "uploaded $WORK/home/x/y/t" "$rc" "$out"
 truth "U2 it lands under the home directory (x/y/t/.e2e-revision)" test -f "$WORK/home/x/y/t/.e2e-revision"
-truth "U3 it does not land inside the checkout the command ran from" test ! -e "$REPO/${PFX}Test/x"
+truth "U3 it does not land inside the checkout the command ran from" test ! -e "$REPO/x"
 out=$(upload "$REPO" abs "$WORK/abs"); rc=$?
 check "U4 an absolute UPLOAD_DIR is used as it is" 0 "uploaded $WORK/abs/abs" "$rc" "$out"
 out=$(cd "$REPO" && HOME="$WORK/home" UPLOAD_DIR=d bash "$REPO/$RIG_REL/upload.sh" t dash -c 2>&1); rc=$?
@@ -109,6 +110,16 @@ for bad in 'a b' '$(x)' '-' '-x' '.' '..' 'a/../b' './x' 'a/./b' 'x/..'; do
     truth "U$n UPLOAD_DIR '$bad' writes nothing" test "$before" = "$(cd "$WORK/home" && find . | LC_ALL=C sort)"
     n=$((n+1))
 done
+
+# --- upload.sh: a <name> it must refuse (it goes into the other side's rm -rf) -------------------------------------
+n=1
+before=$(cd "$WORK/home" && find . | LC_ALL=C sort)
+for bad in 'a/b' '..' 'a b' ''; do
+    out=$(upload "$REPO" "$bad"); rc=$?
+    check "N$n the name '$bad' is refused" 2 "REFUSED: <name>" "$rc" "$out"
+    n=$((n+1))
+done
+truth "N5 and nothing is written" test "$before" = "$(cd "$WORK/home" && find . | LC_ALL=C sort)"
 
 # --- pw_verify_upload on the uploaded tree ------------------------------------------------------------------------
 T="$WORK/home/x/y/t"
@@ -137,6 +148,11 @@ echo s > "$T/e2e-runs/summary.txt"
 out=$(lib pw_verify_upload "$T"); rc=$?
 check "V6 an e2e-runs folder anywhere else is refused (the exception is that one path)" 2 "e2e-runs/summary.txt" "$rc" "$out"
 rm -rf "$T/e2e-runs"
+mkdir -p "$T/deep/Test/Playwright/e2e-runs"
+echo s > "$T/deep/Test/Playwright/e2e-runs/x.spec.js"
+out=$(lib pw_verify_upload "$T"); rc=$?
+check "V11 a Test/Playwright/e2e-runs folder deeper in the tree is refused" 2 "deep/Test/Playwright/e2e-runs/x.spec.js" "$rc" "$out"
+rm -rf "$T/deep"
 
 echo edited >> "$T/${PFX}README.md"
 out=$(lib pw_verify_upload "$T"); rc=$?
@@ -155,6 +171,28 @@ out=$(lib pw_verify_upload "$T"); rc=$?
 check "V10 a symlink pointing elsewhere is refused" 2 "is not snapshot" "$rc" "$out"
 rm -f "$T/${PFX}link"; ln -s README.md "$T/${PFX}link"
 
+# --- pw_verify_upload without a complete record --------------------------------------------------------------------
+mv "$T/.e2e-revision" "$WORK/revision.away"
+out=$(lib pw_verify_upload "$T"); rc=$?
+check "R1 no .e2e-revision: refused" 2 "does not record commit=" "$rc" "$out"
+n=2
+for key in commit snapshot tracked; do
+    grep -v "^$key=" "$WORK/revision.away" > "$T/.e2e-revision"
+    out=$(lib pw_verify_upload "$T"); rc=$?
+    check "R$n a record without $key=: refused" 2 "does not record commit=" "$rc" "$out"
+    n=$((n+1))
+done
+mv "$WORK/revision.away" "$T/.e2e-revision"
+mv "$T.e2e-tracked" "$WORK/tracked.away"
+out=$(lib pw_verify_upload "$T"); rc=$?
+check "R5 no file list: refused" 2 "is missing or empty" "$rc" "$out"
+: > "$T.e2e-tracked"
+out=$(lib pw_verify_upload "$T"); rc=$?
+check "R6 an empty file list: refused" 2 "is missing or empty" "$rc" "$out"
+mv "$WORK/tracked.away" "$T.e2e-tracked"
+out=$(lib pw_verify_upload "$T"); rc=$?
+check "R7 record and list restored: accepted again" 0 "is snapshot" "$rc" "$out"
+
 # --- pw_verify_tree and pw_e2e_begin on the checkout itself -------------------------------------------------------
 out=$(lib pw_verify_tree "$REPO"); rc=$?
 check "G1 the clean checkout is accepted" 0 - "$rc" "$out"
@@ -166,6 +204,12 @@ out=$(lib pw_e2e_begin "$REPO"); rc=$?
 check "G3 pw_e2e_begin refuses it too" 2 "untracked" "$rc" "$out"
 truth "G4 and writes no run folder" test ! -e "$WORK/pw/e2e-runs"
 rm -f "$REPO/${PFX}Test/Playwright/specs/u.spec.js"
+
+mkdir -p "$REPO/${PFX}Test/Playwright/specs/report"
+echo "test('i', () => {});" > "$REPO/${PFX}Test/Playwright/specs/report/i.spec.js"
+out=$(lib pw_verify_tree "$REPO"); rc=$?
+check "G9 a spec that .gitignore hides is refused" 2 "${PFX}Test/Playwright/specs/report/i.spec.js" "$rc" "$out"
+rm -rf "$REPO/${PFX}Test/Playwright/specs/report"
 
 mkdir -p "$REPO/${PFX}Test/Playwright/e2e-runs/r" "$REPO/${PFX}Test/Playwright/node_modules/p"
 echo s > "$REPO/${PFX}Test/Playwright/e2e-runs/r/summary.txt"
@@ -180,6 +224,17 @@ check "G6 a folder inside the checkout that is not its top is refused" 2 "is not
 out=$(lib pw_e2e_begin "$REPO"); rc=$?
 check "G7 pw_e2e_begin on the clean checkout writes its run folder" 0 "run folder: $WORK/pw/e2e-runs/" "$rc" "$out"
 truth "G8 and records it in LATEST" test -s "$WORK/pw/e2e-runs/LATEST"
+
+mkdir -p "$WORK/used"; echo old > "$WORK/used/summary.txt"
+out=$( (PW_ROOT="$WORK/pw"; E2E_RUN_DIR="$WORK/used"; . "$RIG/pw-lib.sh" && pw_e2e_begin "$REPO") 2>&1); rc=$?
+check "G10 a run folder that already holds a run is refused" 2 "exists and is not empty" "$rc" "$out"
+
+# --- the serve script's test command: verify, then npm ci, then the run folder -------------------------------------
+# Read from the script, because running it needs a store: a failed npm ci must leave no run folder and no LATEST.
+order=$(sed -n '/^test)/,/^    ;;/p' "$SERVE" | grep -oE '^    (pw_verify_tree|npm ci|npx --no-install playwright install|pw_e2e_begin)' \
+    | sed 's/^ *//' | tr '\n' ',')
+truth "O1 $(basename "$SERVE") test: verify the tree, npm ci, the browser, then the run folder" \
+    test "$order" = "pw_verify_tree,npm ci,npx --no-install playwright install,pw_e2e_begin,"
 
 echo
 echo "  $pass passed, $fail failed, $((pass+fail)) cases"

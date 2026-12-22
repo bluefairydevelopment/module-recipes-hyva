@@ -92,7 +92,7 @@ SQL
 # TREE and the git tree id built from those hashes must be tracked=: a file of another commit or another worktree,
 # Test/ included, a missing file or a different list, and the upload is refused (status 2). So is a file in the tree
 # that the list does not name (a spec added after the upload would run untracked); node_modules, which npm ci
-# writes, Test/Playwright/e2e-runs, where a spec run without E2E_RUN_DIR writes its run folder, and the record
+# writes, the folder Test/Playwright/e2e-runs, where a spec run without E2E_RUN_DIR writes its run folder, and the record
 # .e2e-revision are the only exceptions.
 pw_verify_upload() {
     local repo=$1 rev=$1/.e2e-revision list=$1.e2e-tracked commit snap tracked tmp got n=0 meta path mode type sha h want extra
@@ -128,7 +128,7 @@ pw_verify_upload() {
     fi
     want=$(cut -f2- "$list" | LC_ALL=C sort)
     extra=$(set -o pipefail; cd "$repo" || exit 1
-        find . \( -name node_modules -o -path '*/Test/Playwright/e2e-runs' \) -prune -o \( -type f -o -type l \) -print \
+        find . \( -name node_modules -o -type d -path './Test/Playwright/e2e-runs' \) -prune -o \( -type f -o -type l \) -print \
         | sed 's#^\./##' | { grep -vxF .e2e-revision || true; } | LC_ALL=C sort \
         | LC_ALL=C comm -23 - <(printf '%s\n' "$want")) || {
         echo "REFUSED: could not list the files of $repo" >&2; return 2; }
@@ -142,7 +142,7 @@ pw_verify_upload() {
 # pw_verify_tree <repo-tree>: the tree the specs run from holds only what the run record will name. A git checkout
 # must be its own top (inside SOMEONE ELSE's checkout, that checkout's HEAD would be recorded) and must hold no
 # untracked file under a Test/Playwright directory, Test/Playwright/e2e-runs aside: Playwright would run an untracked
-# spec that the recorded snapshot (`git stash create`, tracked files only) does not hold. A tree without .git must be
+# spec (an ignored one under specs/ too) that the recorded snapshot (`git stash create`, tracked files only) does not hold. A tree without .git must be
 # the upload its record names (pw_verify_upload). Status 2 when refused. Called by the serve scripts before npm ci,
 # and by pw_e2e_begin.
 pw_verify_tree() {
@@ -154,8 +154,11 @@ pw_verify_tree() {
         return 2
     fi
     if [ -n "$top" ] && git -C "$repo" rev-parse --verify -q HEAD > /dev/null 2>&1; then
-        untracked=$(git -C "$repo" ls-files --others --exclude-standard -- ':(glob)**/Test/Playwright/**' \
-            ':(exclude,glob)**/Test/Playwright/e2e-runs/**') || {
+        # Under specs/ an IGNORED file counts too: Playwright runs a spec whatever .gitignore says.
+        untracked=$(set -o pipefail
+            { git -C "$repo" ls-files --others --exclude-standard -- ':(glob)**/Test/Playwright/**' \
+                ':(exclude,glob)**/Test/Playwright/e2e-runs/**' \
+                && git -C "$repo" ls-files --others -- ':(glob)**/Test/Playwright/specs/**'; } | LC_ALL=C sort -u) || {
             echo "REFUSED: could not list the untracked files of $repo" >&2; return 2; }
         if [ -n "$untracked" ]; then
             echo "REFUSED: $repo holds $(printf '%s\n' "$untracked" | wc -l) untracked file(s) under Test/Playwright, e.g. $(printf '%s\n' "$untracked" | head -n 3 | tr '\n' ' ')(the run would test files its record does not name; commit or remove them)" >&2

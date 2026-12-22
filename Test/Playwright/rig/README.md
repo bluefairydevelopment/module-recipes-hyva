@@ -60,7 +60,7 @@ may have no `.` or `..` path segment. `setup` also refuses
 an archive in which any file differs from the same file in the uploaded tree, installs the store from the two
 archives, and checks the store's copies are exactly them; every `test` records it again. Run `upload.sh` again
 whenever a checkout changes. A tree that is itself a git checkout needs none of this: the scripts make the archive
-there the same way, and `test` refuses one with an untracked file under `Test/Playwright` (`e2e-runs` aside).
+there the same way, and `test` refuses one with an untracked file under `Test/Playwright` (`e2e-runs` aside; an ignored file under `specs/` counts).
 `scripts/tests/test-pw-verify-upload.sh` drives these checks and `upload.sh`, and must show each refusal refusing.
 
 and:
