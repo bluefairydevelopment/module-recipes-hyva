@@ -24,6 +24,9 @@ class FocusWaitsForWhatAlpineShowsTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider focusMoves
+     */
     #[DataProvider('focusMoves')]
     public function testTheFocusMovesTwoTicksAfterTheChange(string $template, string $focus): void
     {
