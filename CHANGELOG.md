@@ -1,5 +1,48 @@
 # Changelog — BlueFairy_RecipesHyva
 
+## 1.5.1 — 2026-12-21
+
+Works with `bluefairy/module-recipes` 1.4.0 and later. To update both packages in one command:
+
+```bash
+composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
+```
+
+The templates use new Tailwind classes, so rebuild your theme's CSS after updating (see the README's
+Tailwind CSS Source Scanning section).
+
+### Fixed — messages and add to cart
+
+- **Add Store Ingredients to Cart now says what happened.** Products were added, but the shopper saw no
+  message, no tick and no change in the minicart. The page now says how many ingredients were added,
+  names those that were skipped and why, shows the tick and updates the minicart.
+- **Add to cart works on pages served from the full page cache.** The request could carry a form key
+  that was not the visitor's own, and was refused.
+- **The messages of the review form and the share buttons are shown.** They were sent to an event
+  Hyvä does not listen to, so a refused review gave no reason.
+- **The add-to-cart button is shown only when an ingredient is linked to a store product.**
+
+### Fixed — sharing and reviews
+
+- **Shared links open the recipe.** Every share link and the copied link led to a "not found" page.
+- **Copying the link never fails silently.** Where the browser cannot copy, the message shows the link.
+- **The thank-you text after a review matches the store's approval setting.** It said "pending
+  approval" also on stores that publish reviews at once.
+- **Review dates follow the store's locale and time zone** instead of the raw database value.
+
+### Fixed — accessibility
+
+- The rating of each review is written out ("4 out of 5") beside the stars, the selected rating in the
+  form has a dark outline, and the rating is announced as required and together with its error message.
+- Error messages and the Facebook, Twitter and Instagram share buttons have enough contrast, and the
+  share buttons and the remove buttons on the submission form show a clear focus ring.
+- Keyboard focus is kept: it moves to the thank-you text after a review, to the nearest row after one
+  is removed from the submission form, and stays on Share when the share sheet is closed.
+- Ingredient and step rows on the submission form carry their number in every label.
+- Recipe and writer cards are announced once, emoji are no longer read aloud, no heading level is
+  skipped on the listing or in the reviews, and the method is announced as a list.
+- The nickname field can be filled in by the browser.
+
 ## 1.5.0 — 2026-12-10
 
 **Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as

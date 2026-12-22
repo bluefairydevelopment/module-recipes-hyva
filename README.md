@@ -80,8 +80,9 @@ The module registers a `TemplateResolver` plugin that intercepts `getTemplate()`
 ### Storefront behaviour
 
 - **Recipe listing** — the filters and the keyword search are a plain GET form. Press **Search** or **Apply**, or Enter in the search box, and the page reloads with the results. The chosen option carries `selected` and the search box carries the keyword, both rendered by the server, so the controls always state the page you are actually on. There is no JavaScript in this template at all.
-- **Add to Cart** — reactive button state (loading spinner → success tick) on ingredient cart submission
-- **Write a review** — a real `<form method="post">` carrying the form key. Alpine submits it in the background and shows a thank-you panel; where Alpine is unavailable the same form posts normally and the page comes back with a message. The rating is five native radio buttons, so it is one tab stop with arrow-key selection and it submits without JavaScript.
+- **Add to Cart** — the button shows a loading spinner, then a tick. Hyvä's message area says how many ingredients were added and names any that were skipped, with the reason, and the minicart updates. The button is shown only when at least one ingredient is linked to a store product.
+- **Share** — every link and button shares the recipe's canonical URL. Where the browser cannot copy a link, the message shows it so it can be copied by hand.
+- **Write a review** — a real `<form method="post">` carrying the form key. Alpine submits it in the background and shows a thank-you panel that says whether the review is published at once or waits for approval; where Alpine is unavailable the same form posts normally and the page comes back with a message. The rating is five native radio buttons, so it is one tab stop with arrow-key selection and it submits without JavaScript.
 - **Submit a recipe** — the ingredient and step rows are added by Alpine. The two hidden JSON fields carry `value="[]"` from the server, so a form submitted before Alpine has run posts an empty list rather than an empty string. The **Add Ingredient** and **Add Step** buttons are rendered disabled and become usable when Alpine starts; with JavaScript turned off, the form says that adding ingredients and steps needs it.
   - **This form needs Alpine to start.** Until it does, each of the two buttons carries the title "Needs JavaScript; available once the page has loaded" (shown on hover, and available to screen readers browsing the page as its description), and Alpine removes it as the buttons start to work. If JavaScript is on but Alpine never starts, or this form's component fails to start, the buttons stay disabled with that title; check the browser console for the error. There is deliberately no visible message that waits for Alpine: it would appear on every page view while Alpine loads, then move the form as it disappears.
 - **Affiliate drawer** — off-canvas drawer, `role="dialog"` with `aria-modal="true"`. It moves focus to its close button when opened, keeps Tab inside the panel, marks the rest of the page `inert` while it is open, closes on the Escape key and on a click on the backdrop, and returns focus to the control that opened it.
@@ -100,6 +101,13 @@ not run. So, in this package:
 - no template uses `x-model`, which the CSP build cannot write back through;
 - every control that matters is server-rendered markup, enhanced by Alpine rather than created
   by it.
+
+**With Magento's built-in page cache, a strict policy needs one more module.** Hyvä allows the inline
+scripts of a cacheable page by adding their hashes to the `Content-Security-Policy` header, and the
+built-in page cache stores a page before that header is written. A page served from it then arrives
+without the hashes and the browser refuses its inline scripts, Hyvä's own included. Our
+`bluefairy/module-csp-page-cache` stores the header with the page. Varnish caches the whole response,
+header included, and does not need it.
 
 The intent is that these templates behave the same on a store with CSP enforced and on one
 without. If you run CSP, the storefront policies live under
