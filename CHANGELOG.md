@@ -1,5 +1,14 @@
 # Changelog — BlueFairy_RecipesHyva
 
+## Unreleased
+
+### Documentation
+
+- The installation steps now rebuild the theme stylesheet before static content is deployed. In production
+  mode a store that deploys first keeps serving the old stylesheet.
+- The cache is flushed from the Magento project root. The steps ran `bin/magento` in the theme's directory, where it
+  does not exist.
+
 ## 1.5.0 — 2026-12-10
 
 **Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as
