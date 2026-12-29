@@ -344,13 +344,14 @@ class PackagingAndSupportMatrixTest extends TestCase
             $changelog,
             'the 1.5.0 changelog does not say the core constraint was raised'
         );
+        $entries = self::entriesSinceTheConstraintWasRaised($changelog);
         // How a store on 1.4 or earlier gets there: both packages in one command, in both documents that say so.
         $upgrade = 'composer update bluefairy/module-recipes bluefairy/module-recipes-hyva';
         self::assertStringContainsString($upgrade, $readme, 'the README does not give the upgrade command');
-        self::assertStringContainsString($upgrade, self::currentRelease($changelog), 'the 1.5.0 entry does not give the upgrade command');
+        self::assertStringContainsString($upgrade, end($entries), 'the 1.5.0 entry does not give the upgrade command');
 
-        // No shipped Markdown document still names ^1.3, except the changelog's entries for earlier releases, which
-        // say what those releases required, and the one sentence in this release's entry that says it was ^1.3.
+        // No shipped Markdown document still names ^1.3, except the changelog's entries for releases before 1.5.0,
+        // which say what those releases required, and the one sentence in the 1.5.0 entry that says it was ^1.3.
         $examined = 0;
         $found = [];
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(self::ROOT, \FilesystemIterator::SKIP_DOTS));
@@ -365,7 +366,7 @@ class PackagingAndSupportMatrixTest extends TestCase
             $examined++;
             $text = (string) file_get_contents($file->getPathname());
             if ($relative === 'CHANGELOG.md') {
-                $text = str_replace('it was `^1.3`', '', self::currentRelease($text));
+                $text = str_replace('it was `^1.3`', '', implode('', self::entriesSinceTheConstraintWasRaised($text)));
             }
             if (str_contains($text, '^1.3')) {
                 $found[] = $relative;
@@ -375,14 +376,23 @@ class PackagingAndSupportMatrixTest extends TestCase
         self::assertSame([], $found, 'shipped documents that still name ^1.3');
     }
 
-    /** The changelog's entry for the release being made: from its first "## " heading to the next. */
-    private static function currentRelease(string $changelog): string
+    /**
+     * The changelog's entries from the newest to 1.5.0, the release that raised the constraint: 1.5.0 is the last.
+     *
+     * @return list<string>
+     */
+    private static function entriesSinceTheConstraintWasRaised(string $changelog): array
     {
         $parts = preg_split('/^## /m', $changelog);
         self::assertIsArray($parts);
-        self::assertGreaterThan(2, count($parts), 'the changelog has no release entries');
-
-        return $parts[1];
+        $entries = [];
+        foreach (array_slice($parts, 1) as $entry) {
+            $entries[] = $entry;
+            if (str_starts_with($entry, '1.5.0 ')) {
+                return $entries;
+            }
+        }
+        self::fail('the changelog has no entry for 1.5.0');
     }
 
     /**

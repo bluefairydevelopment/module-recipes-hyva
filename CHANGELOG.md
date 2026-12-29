@@ -9,6 +9,10 @@
 - The cache is flushed from the Magento project root. The steps ran `bin/magento` in the theme's directory, where it
   does not exist.
 
+### Development only
+
+- A test of the 1.5.0 entry read whichever entry came first. It reads the 1.5.0 entry now.
+
 ## 1.5.0 — 2026-12-10
 
 **Requires `bluefairy/module-recipes` 1.4 (`^1.4`; it was `^1.3`).** The review form now posts as
