@@ -31,16 +31,34 @@ composer require bluefairy/module-recipes-hyva
 # 2. Enable both modules (on a Luma storefront, enable BlueFairy_Recipes alone and do not install this package)
 php bin/magento module:enable BlueFairy_Recipes BlueFairy_RecipesHyva
 
-# 3. Upgrade, compile, deploy
+# 3. Upgrade and compile
 php bin/magento setup:upgrade
 php -d memory_limit=2G bin/magento setup:di:compile
+```
+
+Then rebuild your theme's CSS, so that the utility classes the templates use are in the compiled
+stylesheet. See [Tailwind CSS Source Scanning](#tailwind-css-source-scanning) for a theme that does not use
+Hyvä's generated configuration:
+
+```bash
+php bin/magento hyva:config:generate
+cd app/design/frontend/<Vendor>/<theme>/web/tailwind
+npm ci && npm run build
+```
+
+Deploy static content after the stylesheet has been rebuilt, never before: in production mode the store
+serves the deployed copy. Back in the Magento project root:
+
+```bash
+# Production mode only
 php bin/magento setup:static-content:deploy
 php bin/magento cache:flush
 ```
 
 ### Upgrading from 1.4 or earlier
 
-1.5.0 needs the core module at 1.4 or later, so update both packages in one command, then run step 3 above:
+1.5.0 needs the core module at 1.4 or later, so update both packages in one command, then run step 3 above, the CSS
+rebuild and the deployment:
 
 ```bash
 composer update bluefairy/module-recipes bluefairy/module-recipes-hyva
@@ -115,7 +133,6 @@ The Hyvä templates use Tailwind utility classes, and the theme build has to sca
 php bin/magento hyva:config:generate
 cd app/design/frontend/<Vendor>/<theme>/web/tailwind
 npm ci && npm run build
-php bin/magento cache:flush
 ```
 
 If your theme build does not use the generated configuration, add the following `@source` directives to your child theme's Tailwind entry point instead. Adjust the relative path to match your theme's directory depth.
@@ -126,13 +143,15 @@ If your theme build does not use the generated configuration, add the following 
 @source "../../../../../../../vendor/bluefairy/module-recipes-hyva/view/frontend/**/*.xml";
 ```
 
-After adding them, rebuild your theme CSS and flush the cache:
+After adding them, rebuild your theme CSS:
 
 ```bash
 cd app/design/frontend/<Vendor>/<theme>/web/tailwind
 npm run build
-php bin/magento cache:flush
 ```
+
+After either build, go back to the Magento project root, deploy static content (production mode only) and
+flush the cache, as under [Installation](#installation).
 
 ---
 
